@@ -1093,7 +1093,7 @@ function doGet(e) {
       const sum = (k) => registerRows.reduce((s, r) => s + r[k] * 100, 0) / 100;
       // Optional: each employee's reimbursement lines, one after the other under their total row.
       const details = (r) => !$('regDetails').checked || !r.expenses.length ? ''
-        : r.expenses.map((x) => `<tr style="font-size:11px;color:#333"><td></td><td colspan="5" style="padding-left:18px">${showDate(x.date)}${x.invoice ? ` · ${x.invoice}` : ''} · ${esc(x.particulars)}</td><td class="num">${rs(x.amount)}</td></tr>`).join('');
+        : r.expenses.map((x) => `<tr style="font-size:11px;color:#333"><td></td><td colspan="4" style="padding-left:18px">${showDate(x.date)}${x.invoice ? ` · ${x.invoice}` : ''} · ${esc(x.particulars)}</td><td class="num">${rs(x.amount)}</td><td></td></tr>`).join('');
       $('printArea').innerHTML = `<div style="font-size:20px;font-weight:700">Payout Register</div>
         <div style="margin-bottom:12px">${esc(state.employer.companyName)} · ${showDate($('regFrom').value)} to ${showDate($('regTo').value)}${registerFilterLabel()}</div>
         <table><tr><th>Month</th><th>Employee</th><th class="num">Gross Salary</th><th class="num">TDS (10%)</th><th class="num">Net Salary</th><th class="num">Reimbursements</th><th class="num">Payout</th></tr>
