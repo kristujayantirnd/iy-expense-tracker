@@ -355,3 +355,12 @@ create table if not exists email_log (
 create unique index if not exists email_log_live on email_log (job_key) where status in ('claimed', 'sent');
 create unique index if not exists email_log_dry on email_log (job_key, day) where status = 'would_send';
 create index if not exists email_log_ref on email_log (kind, ref_id);
+
+-- Revenue Planner · internal Revenue Split categories; each product / service may be tagged to one.
+create table if not exists revenue_split_categories (
+  id serial primary key,
+  name text not null,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists revenue_split_categories_name_key on revenue_split_categories (lower(name));
+alter table ps_products add column if not exists split_category_id int references revenue_split_categories(id) on delete set null;

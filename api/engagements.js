@@ -40,8 +40,8 @@ export const actualOf = (it) => r2(Number(it.unitPrice) * Number(it.units) * (it
 export const signedOf = (it) => (it.signedUp == null ? actualOf(it) : r2(Number(it.signedUp)));
 
 async function readAll(db) {
-  const [products, items, cards, cardItems, plans, planItems, clients, employees, schedule] = await db.transaction([
-    db`select id, name, description from ps_products order by lower(name)`,
+  const [products, items, cards, cardItems, plans, planItems, clients, employees, schedule, splitCategories, hidden] = await db.transaction([
+    db`select id, name, description, split_category_id as "splitCategoryId" from ps_products order by lower(name)`,
     db`select id, product_id as "productId", name, pricing_model as "pricingModel", mandatory, prerequisites, notes, employee_ids as "employeeIds", employee_split as "employeeSplit" from ps_items order by product_id, sort, id`,
     db`select id, name, description, to_char(updated_at at time zone 'Asia/Kolkata', 'DD/MM/YYYY') as "updatedOn" from rate_cards order by lower(name)`,
     db`select rate_card_id as "rateCardId", item_id as "itemId", unit_price::float8 as "unitPrice", pricing_model as "pricingModel", mandatory, prerequisites
@@ -61,6 +61,9 @@ async function readAll(db) {
               s.particulars, to_char(coalesce(r.due_date, s.due_date), 'YYYY-MM-DD') as "dueDate", s.po_number as "poNumber",
               r.status, r.invoice_number as "invoiceNumber", to_char(r.invoice_date, 'YYYY-MM-DD') as "currentDate"
        from plan_invoices s left join receivable_invoices r on r.id = s.invoice_id order by s.plan_id, s.seq`,
+    db`select c.id, c.name, (select count(*)::int from ps_products p where p.split_category_id = c.id) as "productCount"
+       from revenue_split_categories c order by lower(c.name)`,
+    db`select value from settings where key = 'revenueHiddenWidgets'`,
   ]);
   return {
     products: products.map((p) => ({ ...p, items: items.filter((i) => i.productId === p.id) })),
@@ -70,7 +73,43 @@ async function readAll(db) {
       schedule: schedule.filter((x) => x.planId === p.id).map((x) => ({ ...x, invoiceDate: x.currentDate || x.invoiceDate })) })),
     clients,
     employees,
+    splitCategories,
+    hiddenWidgets: hiddenWidgetsOf(hidden),
   };
+}
+
+// Revenue dashboard widgets the admin has hidden for everyone (settings.revenueHiddenWidgets, a JSON array of keys).
+const WIDGETS = ['month', 'product', 'split', 'employee', 'client'];
+function hiddenWidgetsOf(rows) {
+  try { const v = JSON.parse(rows[0]?.value || '[]'); return Array.isArray(v) ? v.filter((k) => WIDGETS.includes(k)) : []; } catch { return []; }
+}
+
+async function hideWidget(db, body) {
+  const key = String(body.key || '');
+  if (!WIDGETS.includes(key)) throw new Bad('Unknown widget');
+  const now = new Set(hiddenWidgetsOf(await db`select value from settings where key = 'revenueHiddenWidgets'`));
+  body.hidden === true ? now.add(key) : now.delete(key);
+  await db`insert into settings (key, value) values ('revenueHiddenWidgets', ${JSON.stringify([...now])})
+           on conflict (key) do update set value = excluded.value`;
+  return { notice: body.hidden === true ? 'Widget hidden for everyone' : 'Widget shown again for everyone' };
+}
+
+/* ---------- Revenue Split categories ---------- */
+
+async function saveSplitCategory(db, body) {
+  const name = text(body.name, 100, true, 'category name');
+  try {
+    if (body.id) {
+      const done = await db`update revenue_split_categories set name = ${name} where id = ${intId(body.id)} returning id`;
+      if (!done.length) throw new Bad('That category no longer exists');
+      return { notice: 'Category renamed' };
+    }
+    await db`insert into revenue_split_categories (name) values (${name})`;
+    return { notice: 'Category added' };
+  } catch (e) {
+    if (e.code === '23505') throw new Bad('A category with that name already exists');
+    throw e;
+  }
 }
 
 // Optional employees (logins) mapped to a list item.
@@ -112,6 +151,8 @@ async function saveProduct(db, body) {
   const p = body.product || {};
   const name = text(p.name, 150, true, 'product or service name');
   const description = text(p.description, 1000, false, 'description');
+  const splitCategoryId = p.splitCategoryId ? intId(p.splitCategoryId) : null;
+  if (splitCategoryId && !(await db`select 1 from revenue_split_categories where id = ${splitCategoryId}`).length) throw new Bad('That revenue split category no longer exists, please reload');
   const rows = Array.isArray(p.items) ? p.items : [];
   if (rows.length > 200) throw new Bad('Up to 200 list items per product or service');
   const known = await itemIds(db);
@@ -146,10 +187,10 @@ async function saveProduct(db, body) {
   }
   try {
     if (id) {
-      const done = await db`update ps_products set name = ${name}, description = ${description} where id = ${id} returning id`;
+      const done = await db`update ps_products set name = ${name}, description = ${description}, split_category_id = ${splitCategoryId} where id = ${id} returning id`;
       if (!done.length) throw new Bad('That product or service no longer exists');
     } else {
-      [{ id }] = await db`insert into ps_products (name, description) values (${name}, ${description}) returning id`;
+      [{ id }] = await db`insert into ps_products (name, description, split_category_id) values (${name}, ${description}, ${splitCategoryId}) returning id`;
     }
   } catch (e) {
     if (e.code === '23505') throw new Bad('A product or service with that name already exists');
@@ -252,7 +293,7 @@ async function applyRateCard(db, me, body) {
   return { notice: `${card.name} copied to ${client.name}. Now set the units for each item.`, id };
 }
 
-// Rule checks for a plan's rows: prerequisites present, and the mandatory items of every product in the plan.
+// Rule checks for a plan's rows: the mandatory items of every product in the plan. (Prerequisites are retired: kept in the data, not checked.)
 // An item counts as taken only with a quantity: units above 0 (and months, for Per Head-Monthly); Fixed always counts.
 export const taken = (it) => it.pricingModel === 'fixed' || (Number(it.units) > 0 && (it.pricingModel !== 'per_head_month' || Number(it.months ?? 1) > 0));
 
@@ -265,13 +306,6 @@ async function planProblems(db, rateCardId, items) {
   const cardMandatory = new Map(card.map((r) => [r.item_id, r.mandatory]));
   const cardProducts = new Set(card.map((r) => byId.get(r.item_id)?.productId));
   const problems = [];
-  // A taken item needs each prerequisite taken too (in the plan with units above 0).
-  for (const it of items.filter(taken)) {
-    const missing = it.prerequisites.filter((p) => !ids.has(p) && byId.has(p));
-    if (missing.length) {
-      problems.push(`"${byId.get(it.itemId).name}" needs ${missing.map((m) => `"${byId.get(m).name}"${listed.has(m) ? ' (its units are 0)' : ''}`).join(', ')} first`);
-    }
-  }
   // A product on the rate card follows the rate card's mandatory flags; one added from the master follows the master's.
   for (const productId of new Set(items.map((i) => byId.get(i.itemId).productId))) {
     for (const x of all.filter((i) => i.productId === productId && !ids.has(i.id))) {
@@ -452,6 +486,15 @@ async function act(db, me, body) {
       if (!ids.length || new Set(ids).size !== ids.length) throw new Bad('Something went wrong with the order, please reload');
       await db.transaction(ids.map((id, n) => db`update client_plans set sort = ${n} where id = ${id}`));
       return { notice: 'Order saved' };
+    }
+    case 'splitCategory': return saveSplitCategory(db, body);
+    case 'deleteSplitCategory': {
+      await db`delete from revenue_split_categories where id = ${intId(body.id)}`; // products tagged to it become untagged
+      return { notice: 'Category deleted. Products tagged to it are now untagged.' };
+    }
+    case 'hideWidget': {
+      if (me.role !== 'admin') throw new Bad('Only the admin can hide or show dashboard widgets');
+      return hideWidget(db, body);
     }
     case 'deletePlan': {
       const id = intId(body.id, 'plan');

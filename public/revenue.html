@@ -245,6 +245,7 @@
       <li class="nav-item"><button class="nav-link" id="products-tab" data-bs-toggle="tab" data-bs-target="#products-sec" type="button"><i class="fa-solid fa-boxes-stacked me-1"></i> Products &amp; Services</button></li>
       <li class="nav-item"><button class="nav-link" id="ratecards-tab" data-bs-toggle="tab" data-bs-target="#ratecards-sec" type="button"><i class="fa-solid fa-tags me-1"></i> Rate Cards</button></li>
       <li class="nav-item"><button class="nav-link" id="plans-tab" data-bs-toggle="tab" data-bs-target="#plans-sec" type="button"><i class="fa-solid fa-handshake me-1"></i> Engagement Plans</button></li>
+      <li class="nav-item"><button class="nav-link" id="splits-tab" data-bs-toggle="tab" data-bs-target="#splits-sec" type="button"><i class="fa-solid fa-chart-pie me-1"></i> Revenue Split</button></li>
     </ul>
 
     <div class="tab-content">
@@ -267,7 +268,7 @@
       <div class="tab-pane fade" id="products-sec" role="tabpanel">
         <div class="filter-card p-3">
           <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
-            <p class="small text-muted mb-0">The master list of what we sell. Each product or service has list items, each tagged with a pricing model, whether it is mandatory, and the items it needs first.</p>
+            <p class="small text-muted mb-0">The master list of what we sell. Each product or service has list items, each tagged with a pricing model and whether it is mandatory, and may be tagged to a Revenue Split category.</p>
             <div class="d-flex gap-2 align-items-center">
               <div class="input-group input-group-sm" style="width:16rem">
                 <span class="input-group-text bg-white border-end-0 text-muted"><i class="fa-solid fa-magnifying-glass"></i></span>
@@ -307,6 +308,16 @@
         </div>
         <div class="filter-card p-3 d-none" id="cpEditor"></div>
       </div>
+
+      <div class="tab-pane fade" id="splits-sec" role="tabpanel">
+        <div class="filter-card p-3">
+          <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+            <p class="small text-muted mb-0">Internal Revenue Split categories. Tag each product or service to one (in Products &amp; Services, Edit); the Revenue dashboard then shows revenue by category.</p>
+            <button class="btn btn-primary btn-sm fw-semibold eng-edit d-none" onclick="engAddSplit()"><i class="fa-solid fa-plus me-1"></i>Add category</button>
+          </div>
+          <div class="table-responsive" id="splitList"></div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -316,8 +327,9 @@
       <div class="modal-header"><h2 class="modal-title h5" id="psTitle">Product / service</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
       <div class="modal-body">
         <div class="row g-3 mb-3">
-          <div class="col-md-5"><label class="form-label small fw-semibold" for="psName">Name</label><input id="psName" class="form-control" maxlength="150" required></div>
-          <div class="col-md-7"><label class="form-label small fw-semibold" for="psDesc">Description</label><input id="psDesc" class="form-control" maxlength="1000"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold" for="psName">Name</label><input id="psName" class="form-control" maxlength="150" required></div>
+          <div class="col-md-5"><label class="form-label small fw-semibold" for="psDesc">Description</label><input id="psDesc" class="form-control" maxlength="1000"></div>
+          <div class="col-md-3"><label class="form-label small fw-semibold" for="psSplit">Revenue split category</label><select id="psSplit" class="form-select"></select></div>
         </div>
         <div class="d-flex justify-content-between align-items-center mb-2">
           <h3 class="h6 fw-bold mb-0">List items</h3>

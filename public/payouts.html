@@ -139,6 +139,7 @@
         <div class="flex flex-wrap items-end gap-2">
           <button onclick="exportRegisterCsv()" class="btn"><i class="fa-solid fa-file-csv"></i>CSV</button>
           <button onclick="printRegister()" class="btn"><i class="fa-solid fa-file-pdf"></i>PDF</button>
+          <label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer self-center"><input id="regDetails" type="checkbox"> PDF with reimbursement particulars</label>
         </div>
       </div>
       <div class="flex flex-wrap items-end gap-2">
@@ -766,7 +767,7 @@
         return;
       }
       const total = sumItems(lineItems);
-      box.innerHTML = `<div class="overflow-x-auto"><table class="w-full"><tr><th class="th w-8">#</th><th class="th w-24">Date</th>${editing.direct ? '<th class="th w-48">Direct expense</th>' : ''}<th class="th">${editing.direct ? 'Direct Expense Particulars' : 'Reimbursement particulars'}</th><th class="th w-36">Amount (Rs.)</th><th class="th w-40">Category (optional)</th><th class="th">Bill (PDF)</th><th class="th w-8"></th></tr>
+      box.innerHTML = `<div class="overflow-x-auto"><table class="w-full"><tr><th class="th w-8">#</th><th class="th w-24">Date</th>${editing.direct ? '<th class="th w-48">Direct expense</th>' : ''}<th class="th">${editing.direct ? 'Direct Expense Particulars' : 'Reimbursement particulars'}</th><th class="th w-36">Amount (Rs.)</th><th class="th w-40">Category (optional)</th><th class="th">Bill (PDF or JPEG)</th><th class="th w-8"></th></tr>
         ${lineItems.map((it, n) => `<tr><td class="td text-slate-400">${n + 1}</td><td class="td text-xs text-slate-400">${it.date ? showDate(it.date) : 'Today'}</td>
           ${editing.direct ? `<td class="td"><select class="inp" required aria-label="Direct expense, row ${n + 1}" onchange="pickExpense(${n}, this.value)"><option value="">Choose…</option>${(state.expenses || []).map((x) => `<option value="${esc(x.id)}" ${x.id === it.expenseId ? 'selected' : ''}>${esc(x.title)} · ${rs(x.amount)}</option>`).join('')}</select></td>` : ''}
           <td class="td"><input class="inp" required maxlength="300" aria-label="Particulars, row ${n + 1}" value="${esc(it.particulars)}" oninput="lineItems[${n}].particulars=this.value"></td>
@@ -886,14 +887,17 @@
     function uploadBill(n, input) {
       const file = input.files[0];
       if (!file) return;
-      if (file.type !== 'application/pdf') return toast('Choose a PDF file', 'error');
-      if (file.size > 2 * 1024 * 1024) return toast('The PDF must be 2 MB or smaller. Scan at a lower resolution or compress it.', 'error');
+      const jpeg = file.type === 'image/jpeg';
+      if (file.type !== 'application/pdf' && !jpeg) return toast('Choose a PDF or JPEG file', 'error');
+      if (!jpeg && file.size > 2 * 1024 * 1024) return toast('The PDF must be 2 MB or smaller. Scan at a lower resolution or compress it.', 'error');
       const reader = new FileReader();
       reader.onload = async () => {
         lineItems[n].bill = { busy: true, name: file.name };
         renderInvoiceItems();
         try {
-          const { id } = await billApi('POST', '', { data: reader.result.split(',')[1] });
+          // A photo is redrawn upright and smaller first (phone photos are often over 2 MB); the server makes it a PDF.
+          const data = jpeg ? await shrinkJpeg(file) : reader.result.split(',')[1];
+          const { id } = await billApi('POST', '', { data });
           lineItems[n].bill = { upload: id, name: file.name };
         } catch (e) {
           lineItems[n].bill = null;
@@ -902,6 +906,20 @@
         renderInvoiceItems();
       };
       reader.readAsDataURL(file);
+    }
+
+    // JPEG -> base64 JPEG, longest side at most 2000 px, upright (the browser applies the photo's rotation).
+    async function shrinkJpeg(file) {
+      const img = await createImageBitmap(file);
+      const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      for (const q of [0.85, 0.7, 0.55]) {
+        const url = c.toDataURL('image/jpeg', q);
+        if (url.length * 0.75 < 1.9 * 1024 * 1024) return url.split(',')[1];
+      }
+      throw new Error('That photo is too large even after shrinking. Try a smaller one');
     }
 
     async function linkBill(n) {
@@ -928,7 +946,7 @@
           <button type="button" onclick="lineItems[${n}].bill=null; renderInvoiceItems()" aria-label="Remove bill, row ${n + 1}" class="text-slate-400 hover:text-red-700"><i class="fa-solid fa-xmark"></i></button></div>`;
       }
       return `<div class="flex gap-1">
-        <label class="btn cursor-pointer" title="Upload PDF (max 2 MB)"><i class="fa-solid fa-upload"></i>PDF<input type="file" accept="application/pdf" class="sr-only" aria-label="Upload bill PDF, row ${n + 1}" onchange="uploadBill(${n}, this)"></label>
+        <label class="btn cursor-pointer" title="Upload a PDF (max 2 MB) or a JPEG photo (saved as PDF)"><i class="fa-solid fa-upload"></i>PDF/JPG<input type="file" accept="application/pdf,image/jpeg" class="sr-only" aria-label="Upload bill PDF or JPEG, row ${n + 1}" onchange="uploadBill(${n}, this)"></label>
         <button type="button" class="btn" onclick="linkBill(${n})" title="Google Drive link" aria-label="Google Drive link, row ${n + 1}"><i class="fa-brands fa-google-drive"></i>Drive</button></div>`;
     }
 
@@ -1073,10 +1091,13 @@ function doGet(e) {
     function printRegister() {
       const cols = ['salary', 'tds', 'netSalary', 'reimbursement', 'payout'];
       const sum = (k) => registerRows.reduce((s, r) => s + r[k] * 100, 0) / 100;
+      // Optional: each employee's reimbursement lines, one after the other under their total row.
+      const details = (r) => !$('regDetails').checked || !r.expenses.length ? ''
+        : r.expenses.map((x) => `<tr style="font-size:11px;color:#333"><td></td><td colspan="5" style="padding-left:18px">${showDate(x.date)}${x.invoice ? ` · ${x.invoice}` : ''} · ${esc(x.particulars)}</td><td class="num">${rs(x.amount)}</td></tr>`).join('');
       $('printArea').innerHTML = `<div style="font-size:20px;font-weight:700">Payout Register</div>
         <div style="margin-bottom:12px">${esc(state.employer.companyName)} · ${showDate($('regFrom').value)} to ${showDate($('regTo').value)}${registerFilterLabel()}</div>
         <table><tr><th>Month</th><th>Employee</th><th class="num">Gross Salary</th><th class="num">TDS (10%)</th><th class="num">Net Salary</th><th class="num">Reimbursements</th><th class="num">Payout</th></tr>
-        ${registerRows.map((r) => `<tr><td>${r.month}</td><td>${esc(r.name)}</td>${cols.map((k) => `<td class="num">${rs(r[k])}</td>`).join('')}</tr>`).join('')}
+        ${registerRows.map((r) => `<tr${$('regDetails').checked ? ' style="background:#f1f5f9;font-weight:600"' : ''}><td>${r.month}</td><td>${esc(r.name)}</td>${cols.map((k) => `<td class="num">${rs(r[k])}</td>`).join('')}</tr>${details(r)}`).join('')}
         <tr><td colspan="2"><b>Total</b></td>${cols.map((k) => `<td class="num"><b>${rs(sum(k))}</b></td>`).join('')}</tr></table>`;
       window.print();
     }

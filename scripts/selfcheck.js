@@ -102,3 +102,14 @@ assert.notEqual(sheetToken('s'), sheetToken('t'));
 }
 
 console.log('selfcheck ok');
+
+// A JPEG bill becomes a one-page landscape A4 PDF (this 12x6 photo is wider than tall).
+{
+  const { jpegToPdf } = await import('../api/_bills.js');
+  const { PDFDocument } = await import('pdf-lib');
+  const pdf = await jpegToPdf(Buffer.from('/9j/4AAQSkZJRgABAQABLAEsAAD/4QCARXhpZgAATU0AKgAAAAgABAEaAAUAAAABAAAAPgEbAAUAAAABAAAARgEoAAMAAAABAAIAAIdpAAQAAAABAAAATgAAAAAAAAEsAAAAAQAAASwAAAABAAOgAQADAAAAAQABAACgAgAEAAAAAQAAAAygAwAEAAAAAQAAAAYAAAAA/8AAEQgABgAMAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwUDAwMFBgUFBQUGCAYGBgYGCAoICAgICAgKCgoKCgoKCgwMDAwMDA4ODg4ODw8PDw8PDw8PD//bAEMBAgICBAQEBwQEBxALCQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEP/dAAQAAf/aAAwDAQACEQMRAD8A/U39nXwx8Q9K0PxdDrPixtSnbxJqY8yaIzYKSBXKbmGxWYFggyB2xXsEnhf4lNNK8fjcJG7kon9mwHYp6Lndzj1rO+Df/Hh4r/7GbWP/AEoNewV62ZV5LEzat9y/yPSx9eSrzen3I//Z', 'base64'));
+  assert.equal(pdf.subarray(0, 5).toString('latin1'), '%PDF-');
+  const doc = await PDFDocument.load(pdf);
+  assert.equal(doc.getPageCount(), 1);
+  assert.ok(doc.getPage(0).getWidth() > doc.getPage(0).getHeight(), 'wide photo on a landscape page');
+}

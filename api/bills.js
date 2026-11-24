@@ -1,4 +1,4 @@
-// POST {data: base64 PDF}       -> upload a bill, returns {id}
+// POST {data: base64 PDF/JPEG}  -> upload a bill (a JPEG is stored as a PDF), returns {id}
 // POST {driveUrl}               -> check a Drive link is a readable PDF, returns {fileId}
 // GET  ?id=<bill id>            -> view an uploaded bill (owner, admin, management)
 // GET  ?usage=1                 -> admin: storage used
@@ -26,11 +26,11 @@ export default async function handler(req, res) {
     }
     if (req.method === 'POST') {
       const data = String(req.body?.data || '');
-      if (data.length > Math.ceil(MAX_BILL_BYTES / 3) * 4 + 4) return bad('The PDF must be 2 MB or smaller');
+      if (data.length > Math.ceil(MAX_BILL_BYTES / 3) * 4 + 4) return bad('The PDF or JPEG must be 2 MB or smaller');
       try {
         return res.status(200).json({ id: await storeBill(db, me.id, Buffer.from(data, 'base64')) });
       } catch (e) {
-        if (/PDF/.test(e.message)) return bad(e.message);
+        if (/PDF|JPEG/.test(e.message)) return bad(e.message);
         throw e;
       }
     }

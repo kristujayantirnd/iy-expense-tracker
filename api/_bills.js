@@ -1,13 +1,31 @@
 // Bill PDFs for reimbursement line items: uploaded to private Vercel Blob, or a public Google Drive link.
+// An uploaded JPEG is turned into a one-page PDF first, so every stored bill (and the invoice PDF saved to Drive) is a PDF.
 import { put, get, del } from '@vercel/blob';
+import { PDFDocument } from 'pdf-lib';
 
 export const MAX_BILL_BYTES = 2 * 1024 * 1024;
 const MAX_DRIVE_BYTES = 10 * 1024 * 1024;
 const isPdf = (buf) => buf.length > 4 && buf.subarray(0, 5).toString('latin1') === '%PDF-';
+const isJpeg = (buf) => buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+
+// A JPEG on an A4 page (landscape for a wide photo), scaled to fit inside a small margin.
+export async function jpegToPdf(buf) {
+  const doc = await PDFDocument.create();
+  const img = await doc.embedJpg(buf);
+  const wide = img.width > img.height;
+  const [W, H, m] = wide ? [841.89, 595.28, 18] : [595.28, 841.89, 18];
+  const k = Math.min((W - 2 * m) / img.width, (H - 2 * m) / img.height);
+  const page = doc.addPage([W, H]);
+  page.drawImage(img, { x: (W - img.width * k) / 2, y: (H - img.height * k) / 2, width: img.width * k, height: img.height * k });
+  return Buffer.from(await doc.save());
+}
 
 export async function storeBill(db, userId, buf) {
-  if (!isPdf(buf)) throw new Error('The file is not a PDF');
-  if (buf.length > MAX_BILL_BYTES) throw new Error('The PDF must be 2 MB or smaller');
+  if (buf.length > MAX_BILL_BYTES) throw new Error('The PDF or JPEG must be 2 MB or smaller');
+  if (isJpeg(buf)) {
+    try { buf = await jpegToPdf(buf); } catch { throw new Error("Can't read that JPEG. Try saving it again, or upload a PDF"); }
+  }
+  if (!isPdf(buf)) throw new Error('The file is not a PDF or JPEG');
   const blob = await put(`bills/${userId}/${Date.now()}.pdf`, buf, { access: 'private', contentType: 'application/pdf', addRandomSuffix: true });
   const [row] = await db`insert into bills (user_id, pathname, size) values (${userId}, ${blob.pathname}, ${buf.length}) returning id`;
   return row.id;

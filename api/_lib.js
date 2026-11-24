@@ -100,14 +100,20 @@ export function buildRegister(invoices) {
   for (const inv of invoices) {
     const month = inv.date.slice(0, 7);
     const key = `${month}|${inv.userId}`;
-    if (!rows.has(key)) rows.set(key, { month, userId: inv.userId, name: inv.name, email: inv.email, salary: 0, reimbursement: 0 });
-    rows.get(key)[inv.kind === 'salary' ? 'salary' : 'reimbursement'] += Number(inv.total);
+    if (!rows.has(key)) rows.set(key, { month, userId: inv.userId, name: inv.name, email: inv.email, salary: 0, reimbursement: 0, expenses: [] });
+    const row = rows.get(key);
+    row[inv.kind === 'salary' ? 'salary' : 'reimbursement'] += Number(inv.total);
+    // each reimbursement line, for the register PDF's expense details
+    if (inv.kind !== 'salary') for (const it of inv.items || []) {
+      row.expenses.push({ invoice: inv.number == null ? '' : 'RMB-' + String(inv.number).padStart(4, '0'), date: it.date || inv.date, particulars: it.particulars || '', amount: round2(Number(it.amount) || 0) });
+    }
   }
   return [...rows.values()]
     .map((r) => {
       const tds = round2(r.salary * TDS_RATE);
       const netSalary = round2(r.salary - tds);
       const reimbursement = round2(r.reimbursement);
+      r.expenses.sort((a, b) => a.date.localeCompare(b.date) || a.invoice.localeCompare(b.invoice));
       return { ...r, salary: round2(r.salary), tds, netSalary, reimbursement, payout: round2(netSalary + reimbursement) };
     })
     .sort((a, b) => a.month.localeCompare(b.month) || a.name.localeCompare(b.name));
@@ -116,7 +122,7 @@ export function buildRegister(invoices) {
 // Text starting with = + - @ is prefixed with ' so spreadsheets don't run it as a formula.
 // Optional filters: userId (one employee), kind ('salary' | 'reimbursement').
 export async function registerRows(db, from, to, { userId = null, kind = null } = {}) {
-  const invoices = await db`select i.user_id as "userId", i.kind, to_char(i.invoice_date, 'YYYY-MM-DD') as date, i.total::float8 as total,
+  const invoices = await db`select i.user_id as "userId", i.kind, i.number, i.items, to_char(i.invoice_date, 'YYYY-MM-DD') as date, i.total::float8 as total,
                                    u.email, coalesce(nullif(u.name, ''), nullif(u.profile->>'name', ''), u.email) as name
                             from invoices i join users u on u.id = i.user_id
                             where i.status = 'approved' and not i.direct and i.invoice_date between ${from} and ${to}

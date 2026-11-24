@@ -15,7 +15,7 @@ const engEmployee = (id) => (E.data.employees.find((u) => u.id === id) || {}).na
 
 function startEngagements() {
   document.querySelectorAll('.eng-only').forEach((el) => el.classList.remove('d-none'));
-  ['products-tab', 'ratecards-tab', 'plans-tab'].forEach((id) => $id(id).addEventListener('shown.bs.tab', () => engLoad()));
+  ['products-tab', 'ratecards-tab', 'plans-tab', 'splits-tab'].forEach((id) => $id(id).addEventListener('shown.bs.tab', () => engLoad()));
 }
 
 // Loads (once, or again after a save) everything the three tabs need.
@@ -49,6 +49,7 @@ function engSetData(data) {
 
 function engRenderAll() {
   engRenderProducts();
+  engRenderSplits();
   if (!E.card) engRenderCards();
   if (!E.plan) engRenderPlans();
 }
@@ -114,17 +115,16 @@ function engRenderProducts() {
   $id('psList').innerHTML = `<div class="text-end mb-2">${engAllToggles('ps:', list.map((p) => p.id), 'engRenderProducts')}</div>` + list.map((p) => `
     <div class="border rounded-3 mb-3">
       <div class="d-flex justify-content-between align-items-start gap-2 px-3 py-2">
-        <div class="d-flex"><div class="pt-0">${engChevron(`ps:${p.id}`, 'engRenderProducts', p.name)}</div><div><span class="fw-bold">${esc(p.name)}</span> <span class="text-muted small ms-1">${p.items.length} item${p.items.length === 1 ? '' : 's'}</span>${p.description ? `<div class="small text-muted">${esc(p.description)}</div>` : ''}</div></div>
+        <div class="d-flex"><div class="pt-0">${engChevron(`ps:${p.id}`, 'engRenderProducts', p.name)}</div><div><span class="fw-bold">${esc(p.name)}</span> <span class="text-muted small ms-1">${p.items.length} item${p.items.length === 1 ? '' : 's'}</span>${engSplitBadge(p)}${p.description ? `<div class="small text-muted">${esc(p.description)}</div>` : ''}</div></div>
         ${engCanEdit() ? `<button class="btn btn-light border btn-sm" onclick="engOpenProduct(${p.id})"><i class="fa-solid fa-pen"></i> Edit</button>` : ''}
       </div>
       <div class="table-responsive ${E.collapsed.has(`ps:${p.id}`) ? 'd-none' : ''}"><table class="table table-sm align-middle small mb-0">
-        <thead class="bg-light"><tr><th class="ps-3">List item</th><th>Pricing model</th><th>Mandatory</th><th>Prerequisites</th><th>Employees</th><th>Notes</th></tr></thead>
+        <thead class="bg-light"><tr><th class="ps-3">List item</th><th>Pricing model</th><th>Mandatory</th><th>Employees</th><th>Notes</th></tr></thead>
         <tbody>${p.items.map((it) => `<tr><td class="ps-3">${esc(it.name)}</td><td>${E.data.pricing[it.pricingModel]}</td>
           <td>${it.mandatory ? '<span class="badge badge-soft badge-soft-pending">Y</span>' : '<span class="text-muted">N</span>'}</td>
-          <td>${it.prerequisites.map((x) => esc(engItem(x)?.name || '?')).join(', ') || '<span class="text-muted">–</span>'}</td>
           <td>${it.employeeIds.length > 1 ? engSplitText({ ...it, employeeIds: it.employeeIds.map(String) }) : it.employeeIds.map((x) => esc(engEmployee(x) || '?')).join(', ') || '<span class="text-muted">–</span>'}</td>
           <td style="white-space:pre-wrap;min-width:10rem">${esc(it.notes) || '<span class="text-muted">–</span>'}</td></tr>`).join('')
-          || '<tr><td colspan="6" class="ps-3 text-muted">No list items yet.</td></tr>'}</tbody></table></div>
+          || '<tr><td colspan="5" class="ps-3 text-muted">No list items yet.</td></tr>'}</tbody></table></div>
     </div>`).join('');
 }
 
@@ -135,6 +135,8 @@ function engOpenProduct(id) {
   $id('psTitle').textContent = p ? `Edit ${p.name}` : 'Add product / service';
   $id('psName').value = p ? p.name : '';
   $id('psDesc').value = p ? p.description : '';
+  $id('psSplit').innerHTML = '<option value="">None</option>' + E.data.splitCategories.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  $id('psSplit').value = p && p.splitCategoryId ? String(p.splitCategoryId) : '';
   $id('psDelete').classList.toggle('d-none', !p);
   engRenderPsItems();
   modal('psModal').show();
@@ -145,33 +147,23 @@ function engAddPsItem(render = true) {
   if (render) { engRenderPsItems(); $id('psItems').querySelector('tbody tr:last-child input')?.focus(); }
 }
 
-// Prerequisite choices: this product's other rows (saved or new), then the other products' items.
-function engPsPrereqOptions(key) {
-  const own = E.product.items.filter((i) => i.key !== key && i.name.trim()).map((i) => ({ value: i.key, label: i.name, group: 'This product / service' }));
-  const others = [];
-  for (const p of E.data.products) if (p.id !== E.product.id) for (const it of p.items) others.push({ value: String(it.id), label: it.name, group: p.name });
-  return [...own, ...others];
-}
-
 function engRenderPsItems() {
   const rows = E.product.items;
-  $id('psItems').innerHTML = `<thead class="bg-light"><tr><th style="min-width:14rem">List item</th><th style="width:11rem">Pricing model</th><th style="width:6rem">Mandatory</th><th style="min-width:13rem">Prerequisites</th><th style="min-width:12rem">Employees (optional)</th><th style="min-width:14rem">Notes</th><th style="width:3rem"></th></tr></thead><tbody>`
+  $id('psItems').innerHTML = `<thead class="bg-light"><tr><th style="min-width:14rem">List item</th><th style="width:11rem">Pricing model</th><th style="width:6rem">Mandatory</th><th style="min-width:12rem">Employees (optional)</th><th style="min-width:14rem">Notes</th><th style="width:3rem"></th></tr></thead><tbody>`
     + rows.map((it, n) => `<tr>
       <td><input class="form-control form-control-sm" value="${esc(it.name)}" maxlength="200" required aria-label="List item ${n + 1} name" oninput="E.product.items[${n}].name = this.value" onchange="engRenderPsItems()"></td>
       <td>${engPricingSelect(it.pricingModel, `E.product.items[${n}].pricingModel = this.value`, false, `Pricing model, item ${n + 1}`)}</td>
       <td><select class="form-select form-select-sm" aria-label="Mandatory, item ${n + 1}" onchange="E.product.items[${n}].mandatory = this.value === 'Y'">
         <option ${it.mandatory ? '' : 'selected'}>N</option><option ${it.mandatory ? 'selected' : ''}>Y</option></select></td>
-      <td>${engMulti(it.key, engPsPrereqOptions(it.key), it.prerequisites, 'engPsPrereq')}</td>
       <td><div class="d-flex gap-1 align-items-center">${engMulti(it.key, E.data.employees.map((u) => ({ value: String(u.id), label: u.name })), it.employeeIds, 'engPsEmployees')}
         <button type="button" class="btn btn-light border btn-sm px-2 flex-shrink-0 ${it.employeeIds.length > 1 ? '' : 'invisible'}" id="ps-split-${esc(it.key)}" onclick="engOpenSplit('${esc(it.key)}')"
           title="Revenue split between these employees" aria-label="Revenue split between the employees of item ${n + 1}"><i class="fa-solid fa-circle-info"></i></button></div>
         ${it.employeeIds.length > 1 ? `<div class="text-muted" style="font-size:10px">${engSplitText(it)}</div>` : ''}</td>
       <td><textarea class="form-control form-control-sm" rows="1" maxlength="1000" aria-label="Notes, item ${n + 1}" oninput="E.product.items[${n}].notes = this.value">${esc(it.notes)}</textarea></td>
       <td><button type="button" class="btn btn-outline-danger btn-sm" onclick="engRemovePsItem(${n})" aria-label="Remove list item ${n + 1}"><i class="fa-solid fa-xmark"></i></button></td></tr>`).join('')
-    + (rows.length ? '' : '<tr><td colspan="7" class="text-muted">No list items. Add one.</td></tr>') + '</tbody>';
+    + (rows.length ? '' : '<tr><td colspan="6" class="text-muted">No list items. Add one.</td></tr>') + '</tbody>';
 }
 
-function engPsPrereq(key, values) { E.product.items.find((i) => i.key === key).prerequisites = values; }
 function engPsEmployees(key, values) {
   const it = E.product.items.find((i) => i.key === key);
   it.employeeIds = values;
@@ -261,9 +253,43 @@ function engRemovePsItem(n) {
   engRenderPsItems();
 }
 
+/* ---------- Revenue Split categories (internal reference; tagged on products / services) ---------- */
+
+function engSplitBadge(p) {
+  const c = p.splitCategoryId && E.data.splitCategories.find((x) => x.id === p.splitCategoryId);
+  return c ? ` <span class="badge bg-info-subtle text-info-emphasis border ms-1" title="Revenue split category"><i class="fa-solid fa-chart-pie me-1"></i>${esc(c.name)}</span>` : '';
+}
+
+function engRenderSplits() {
+  if (!E.data || !$id('splitList')) return;
+  const ro = !engCanEdit();
+  const list = E.data.splitCategories;
+  $id('splitList').innerHTML = list.length ? `<table class="table table-sm align-middle small mb-0"><thead class="bg-light"><tr><th class="ps-3">Category</th><th>Products / services tagged</th><th style="width:8rem"></th></tr></thead><tbody>
+    ${list.map((c) => `<tr><td class="ps-3 fw-semibold">${esc(c.name)}</td>
+      <td>${E.data.products.filter((p) => p.splitCategoryId === c.id).map((p) => esc(p.name)).join(', ') || '<span class="text-muted">None yet</span>'}</td>
+      <td class="text-end text-nowrap">${ro ? '' : `<button class="btn btn-light border btn-sm" onclick="engRenameSplit(${c.id})" aria-label="Rename ${esc(c.name)}"><i class="fa-solid fa-pen"></i></button>
+        <button class="btn btn-outline-danger btn-sm" onclick="engDeleteSplit(${c.id})" aria-label="Delete ${esc(c.name)}"><i class="fa-solid fa-trash"></i></button>`}</td></tr>`).join('')}
+    </tbody></table>` : `<div class="text-muted text-center py-4">No revenue split categories yet.${ro ? '' : ' Add the first one.'}</div>`;
+}
+
+async function engAddSplit() {
+  const name = prompt('New revenue split category name:');
+  if (name && name.trim()) await engPost({ action: 'splitCategory', name }, 'Added');
+}
+async function engRenameSplit(id) {
+  const c = E.data.splitCategories.find((x) => x.id === id);
+  const name = prompt('Rename the category:', c.name);
+  if (name && name.trim() && name.trim() !== c.name) await engPost({ action: 'splitCategory', id, name }, 'Renamed');
+}
+async function engDeleteSplit(id) {
+  const c = E.data.splitCategories.find((x) => x.id === id);
+  if (!confirm(`Delete "${c.name}"?${c.productCount ? ` ${c.productCount} product(s) tagged to it will become untagged.` : ''}`)) return;
+  await engPost({ action: 'deleteSplitCategory', id }, 'Deleted');
+}
+
 async function engSaveProduct(ev) {
   ev.preventDefault();
-  const body = { action: 'product', product: { id: E.product.id, name: $id('psName').value, description: $id('psDesc').value, items: E.product.items } };
+  const body = { action: 'product', product: { id: E.product.id, name: $id('psName').value, description: $id('psDesc').value, splitCategoryId: $id('psSplit').value || null, items: E.product.items } };
   if (await engPost(body, 'Saved')) modal('psModal').hide();
 }
 
@@ -381,8 +407,7 @@ function engRenderCard() {
   const ro = !engCanEdit();
   const onCard = new Set(c.items.map((i) => i.itemId));
   const groups = engGroups(c.items);
-  const changed = (row, m) => row.pricingModel !== m.pricingModel || row.mandatory !== m.mandatory || row.prerequisites.slice().sort().join() !== m.prerequisites.slice().sort().join();
-  const prereqOptions = (itemId) => [...onCard].filter((x) => x !== itemId).map((x) => ({ value: String(x), label: engItem(x).name, group: engItem(x).product }));
+  const changed = (row, m) => row.pricingModel !== m.pricingModel || row.mandatory !== m.mandatory;
   $id('rcEditor').innerHTML = `
     <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
       <button class="btn btn-light border btn-sm" onclick="engCloseCard()"><i class="fa-solid fa-arrow-left me-1"></i>All rate cards</button>
@@ -401,14 +426,14 @@ function engRenderCard() {
       <button class="btn btn-light border btn-sm" onclick="engCardAddProduct()"><i class="fa-solid fa-plus me-1"></i>Add with its list items</button>
     </div>`}
     <div class="d-flex justify-content-between align-items-end gap-2 flex-wrap mb-2">
-      <div class="small text-muted"><i class="fa-solid fa-circle-info me-1"></i>Pricing model, Mandatory and Prerequisites start as in the master and can be changed for this rate card; changed tags are marked <span class="badge bg-warning-subtle text-warning-emphasis border">edited</span>.${ro ? '' : ' Drag a section or a row by its <i class="fa-solid fa-grip-vertical"></i> handle to reorder.'}</div>
+      <div class="small text-muted"><i class="fa-solid fa-circle-info me-1"></i>Pricing model and Mandatory start as in the master and can be changed for this rate card; changed tags are marked <span class="badge bg-warning-subtle text-warning-emphasis border">edited</span>.${ro ? '' : ' Drag a section or a row by its <i class="fa-solid fa-grip-vertical"></i> handle to reorder.'}</div>
       ${engAllToggles('rc:', groups.map((g) => g.product.id), 'engRenderCard')}</div>
     <div class="table-responsive"><table class="table align-middle small mb-0">
-      <thead class="bg-light"><tr><th style="min-width:13rem">List item</th><th style="width:10rem">Pricing model</th><th style="width:5.5rem">Mandatory</th><th style="min-width:13rem">Prerequisites</th><th style="width:10rem" class="text-end">Charge per unit (₹)</th><th style="width:3rem"></th></tr></thead>
+      <thead class="bg-light"><tr><th style="min-width:13rem">List item</th><th style="width:10rem">Pricing model</th><th style="width:5.5rem">Mandatory</th><th style="width:10rem" class="text-end">Charge per unit (₹)</th><th style="width:3rem"></th></tr></thead>
       <tbody>${groups.map((g) => {
         const missing = g.product.items.filter((m) => !onCard.has(m.id));
         const shut = E.collapsed.has(`rc:${g.product.id}`);
-        return `<tr class="table-light" ${ro ? '' : engDragAttrs('cgrp', g.product.id)}><td colspan="6"><div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+        return `<tr class="table-light" ${ro ? '' : engDragAttrs('cgrp', g.product.id)}><td colspan="5"><div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
           <span>${ro ? '' : engGrip()}${engChevron(`rc:${g.product.id}`, 'engRenderCard', g.product.name)}<span class="fw-bold">${esc(g.product.name)}</span> <span class="text-muted small ms-1">${g.items.length} item${g.items.length > 1 ? 's' : ''}</span></span>
           ${ro ? '' : `<div class="d-flex gap-2 align-items-center">${missing.length ? `<select class="form-select form-select-sm" style="width:auto" aria-label="Add a list item of ${esc(g.product.name)}" onchange="engCardAddItem(this)"><option value="">+ Add a removed item…</option>${missing.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>` : ''}
             <button class="btn btn-outline-danger btn-sm" onclick="engCardRemoveProduct(${g.product.id})"><i class="fa-solid fa-trash me-1"></i>Remove row</button></div>`}
@@ -418,15 +443,13 @@ function engRenderCard() {
           return `<tr ${ro ? '' : engDragAttrs('crow', i)}><td class="ps-3">${ro ? '' : engGrip()}${esc(m.name)} ${changed(row, m) ? `<span class="badge bg-warning-subtle text-warning-emphasis border ms-1" title="Master: ${E.data.pricing[m.pricingModel]}, mandatory ${m.mandatory ? 'Y' : 'N'}">edited</span>${ro ? '' : ` <button type="button" class="btn btn-link btn-sm p-0 ms-1" onclick="engCardReset(${i})">reset</button>`}` : ''}</td>
             <td>${engPricingSelect(row.pricingModel, `E.card.items[${i}].pricingModel = this.value; engRenderCard()`, ro, `Pricing model, ${m.name}`)}</td>
             <td><select class="form-select form-select-sm" aria-label="Mandatory, ${esc(m.name)}" ${ro ? 'disabled' : ''} onchange="E.card.items[${i}].mandatory = this.value === 'Y'; engRenderCard()"><option ${row.mandatory ? '' : 'selected'}>N</option><option ${row.mandatory ? 'selected' : ''}>Y</option></select></td>
-            <td>${engMulti(String(row.itemId), prereqOptions(row.itemId), row.prerequisites.map(String), 'engCardPrereq', ro)}</td>
             <td><input type="number" min="0" step="0.01" class="form-control form-control-sm text-end" value="${row.unitPrice || ''}" placeholder="0" ${ro ? 'disabled' : ''} aria-label="Charge per unit, ${esc(m.name)}" oninput="E.card.items[${i}].unitPrice = Number(this.value) || 0"></td>
             <td>${ro ? '' : `<button class="btn btn-outline-danger btn-sm" onclick="engCardRemove(${i})" aria-label="Remove ${esc(m.name)}"><i class="fa-solid fa-xmark"></i></button>`}</td></tr>`;
         }).join(''));
-      }).join('') || `<tr><td colspan="6" class="text-muted text-center py-4">No products on this card yet.${ro ? '' : ' Add a product / service row above.'}</td></tr>`}</tbody>
+      }).join('') || `<tr><td colspan="5" class="text-muted text-center py-4">No products on this card yet.${ro ? '' : ' Add a product / service row above.'}</td></tr>`}</tbody>
     </table></div>`;
 }
 
-function engCardPrereq(key, values) { E.card.items.find((i) => String(i.itemId) === key).prerequisites = values.map(Number); }
 function engCardReset(i) { const m = engItem(E.card.items[i].itemId); Object.assign(E.card.items[i], { pricingModel: m.pricingModel, mandatory: m.mandatory, prerequisites: [...m.prerequisites] }); engRenderCard(); }
 function engCardRemove(i) { const [gone] = E.card.items.splice(i, 1); for (const r of E.card.items) r.prerequisites = r.prerequisites.filter((x) => x !== gone.itemId); engRenderCard(); }
 function engCardRemoveProduct(pid) {
@@ -511,8 +534,7 @@ function engClosePlan() {
   engRenderPlans();
 }
 
-// Same rules as the server: a taken item (units above 0) needs its prerequisites taken, and every product in the plan
-// needs its mandatory items taken. Also marks the rows at fault (E.plan.bad: item ids).
+// Same rules as the server: every product in the plan needs its mandatory items taken (prerequisites are retired). Also marks the rows at fault (E.plan.bad: item ids).
 const engTaken = (r) => r.pricingModel === 'fixed' || (Number(r.units) > 0 && (r.pricingModel !== 'per_head_month' || Number(r.months ?? 1) > 0));
 function engPlanProblems() {
   const ids = new Set(E.plan.items.filter(engTaken).map((r) => r.itemId));
@@ -521,13 +543,6 @@ function engPlanProblems() {
   const card = E.data.rateCards.find((c) => c.id === E.plan.rateCardId);
   const cardProducts = new Set((card ? card.items : []).map((r) => engItem(r.itemId)?.productId));
   const out = [];
-  for (const r of E.plan.items.filter(engTaken)) {
-    const missing = r.prerequisites.filter((x) => !ids.has(x) && engItem(x));
-    if (missing.length) {
-      bad.add(r.itemId); missing.forEach((x) => bad.add(x));
-      out.push(`"${engItem(r.itemId).name}" needs ${missing.map((x) => `"${engItem(x).name}"${listed.has(x) ? ' (its units are 0)' : ''}`).join(', ')} first`);
-    }
-  }
   for (const pid of new Set(E.plan.items.map((r) => engItem(r.itemId).productId))) {
     const p = E.data.products.find((x) => x.id === pid);
     for (const m of p.items.filter((i) => !ids.has(i.id))) {

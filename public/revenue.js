@@ -76,7 +76,8 @@ function rvCompute() {
   const inv = RV.data.invoices.filter((i) => (!from || (i.date && i.date >= from)) && (!to || (i.date && i.date <= to)) && (!client || i.client === client));
   const byInv = new Map(inv.map((i) => [i.id, i]));
   const allocs = RV.data.allocations.filter((a) => byInv.has(a.invoiceId));
-  const groups = { product: new Map(), item: new Map(), employee: new Map(), month: new Map(), client: new Map() };
+  const groups = { product: new Map(), item: new Map(), split: new Map(), employee: new Map(), month: new Map(), client: new Map() };
+  const splitOf = new Map(E.data.products.map((p) => [p.id, E.data.splitCategories.find((c) => c.id === p.splitCategoryId)]));
   const add = (g, key, label, st, amt, extra = {}) => {
     if (!g.has(key)) g.set(key, { key, label, received: 0, receivable: 0, upcoming: 0, total: 0, ...extra });
     const row = g.get(key); row[st] += amt; row.total += amt;
@@ -91,12 +92,15 @@ function rvCompute() {
     add(groups.client, i.client.toLowerCase(), i.client, st, i.amount);
     const own = allocs.filter((a) => a.invoiceId === i.id);
     const rest = rvR2(i.amount - own.reduce((s, a) => s + a.amount, 0));
-    if (rest > 0.004) { add(groups.product, '_none', NOPLAN, st, rest, { muted: true }); add(groups.employee, '_none', NOPLAN, st, rest, { muted: true }); totals.unplanned += rest; }
+    if (rest > 0.004) { for (const g of [groups.product, groups.split, groups.employee]) add(g, '_none', NOPLAN, st, rest, { muted: true }); totals.unplanned += rest; }
     for (const a of own) {
       const it = items.get(a.itemId);
       const pname = it ? it.product : 'Removed item';
       add(groups.product, 'p' + (it ? it.productId : 0), pname, st, a.amount);
       add(groups.item, a.itemId, it ? it.name : 'Removed item', st, a.amount, { productKey: 'p' + (it ? it.productId : 0) });
+      const cat = it && splitOf.get(it.productId);
+      if (cat) add(groups.split, 'c' + cat.id, cat.name, st, a.amount);
+      else add(groups.split, '_untagged', 'No category tagged', st, a.amount, { muted: true });
       // the plan row's own employees and split if it has them, else the list item's
       const row = (E.data.plans.find((p) => p.id === a.planId)?.items || []).find((r) => r.itemId === a.itemId);
       const own = row && Array.isArray(row.employeeIds);
@@ -112,7 +116,7 @@ function rvCompute() {
   }
   const sorted = (g) => [...g.values()].map((r) => ({ ...r, received: rvR2(r.received), receivable: rvR2(r.receivable), upcoming: rvR2(r.upcoming), total: rvR2(r.total) }))
     .sort((a, b) => (a.muted - b.muted) || b.total - a.total);
-  return { totals, invoices: inv.length, product: sorted(groups.product), item: sorted(groups.item), employee: sorted(groups.employee), client: sorted(groups.client),
+  return { totals, invoices: inv.length, product: sorted(groups.product), item: sorted(groups.item), split: sorted(groups.split), employee: sorted(groups.employee), client: sorted(groups.client),
     month: [...groups.month.values()].sort((a, b) => a.key.localeCompare(b.key)) };
 }
 
@@ -187,11 +191,26 @@ function rvTableToggle(key) {
   try { localStorage.setItem('rvTables', JSON.stringify([...rvShown])); } catch { /* private window */ }
   rvRender();
 }
+// The admin can hide a widget for everyone (stored on the server); hidden ones are listed above the widgets to show again.
+const RV_WIDGETS = { month: 'By month', product: 'By product / service', split: 'By revenue split', employee: 'By employee', client: 'By client' };
+const rvHidden = (key) => (E.data.hiddenWidgets || []).includes(key);
+async function rvHide(key, hidden) {
+  if (hidden && !confirm(`Hide "${RV_WIDGETS[key]}" from everyone's Revenue dashboard? You can show it again here.`)) return;
+  if (await engPost({ action: 'hideWidget', key, hidden }, hidden ? 'Hidden for everyone' : 'Shown for everyone')) rvRender();
+}
+function rvHiddenBar() {
+  const keys = Object.keys(RV_WIDGETS).filter(rvHidden);
+  if (!E.data.admin || !keys.length) return '';
+  return `<div class="small text-muted mb-2"><i class="fa-solid fa-eye-slash me-1"></i>Hidden for everyone: ${keys.map((k) =>
+    `<button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" onclick="rvHide('${k}', false)" title="Show again for everyone">${RV_WIDGETS[k]} (show)</button>`).join(',')}</div>`;
+}
 function rvWidget(key, title, note, chart, table, cls) {
+  if (rvHidden(key)) return '';
   const open = rvShown.has(key);
   return `<div class="${cls}"><div class="filter-card p-3 h-100">
     <div class="d-flex align-items-start gap-2 mb-2"><div class="me-auto"><h2 class="h6 fw-bold mb-0">${title}</h2>${note ? `<div class="small text-muted">${note}</div>` : ''}</div>
-      ${table ? `<button type="button" class="btn btn-light border btn-sm py-0 text-nowrap" onclick="rvTableToggle('${key}')" aria-expanded="${open}"><i class="fa-solid fa-chevron-${open ? 'up' : 'down'} me-1"></i>${open ? 'Hide' : 'Show'} table</button>` : ''}</div>
+      ${table ? `<button type="button" class="btn btn-light border btn-sm py-0 text-nowrap" onclick="rvTableToggle('${key}')" aria-expanded="${open}"><i class="fa-solid fa-chevron-${open ? 'up' : 'down'} me-1"></i>${open ? 'Hide' : 'Show'} table</button>` : ''}
+      ${E.data.admin ? `<button type="button" class="btn btn-light border btn-sm py-0" onclick="rvHide('${key}', true)" title="Hide this widget for everyone" aria-label="Hide ${esc(title)} for everyone"><i class="fa-solid fa-eye-slash"></i></button>` : ''}</div>
     ${chart}${open ? table : ''}</div></div>`;
 }
 
@@ -213,10 +232,12 @@ function rvRender() {
     </div>
     <div class="d-flex gap-3 small mb-2 flex-wrap" aria-label="Legend">${RV_STATUS.map(([k, n]) => `<span><span class="rv-sw rv-${k}"></span>${n}</span>`).join('')}
       <span class="text-muted ms-auto">Service invoices only (reimbursements are left out). All amounts exclude GST. Hover a bar for the split.</span></div>
+    ${rvHiddenBar()}
     <div class="row g-3">
       ${rvWidget('month', 'By month (invoice date)', '', rvColumns(c.month), rvTable(c.month, 'Month'), 'col-12')}
       ${rvWidget('product', 'By product / service', rvUnplannedNote(c), rvBars(rvPlanned(c.product), 'product'), rvTable(c.product, 'Product / service', true, c.item), 'col-lg-6')}
       ${rvWidget('employee', 'By employee', "From each plan row's employees and split (set in the plan, else in Products &amp; Services; equal shares if no split). " + rvUnplannedNote(c), rvBars(rvPlanned(c.employee), 'employee'), rvTable(c.employee, 'Employee'), 'col-lg-6')}
-      ${rvWidget('client', 'By client', '', rvBars(c.client, 'client'), rvTable(c.client, 'Client'), 'col-12')}
+      ${rvWidget('split', 'By revenue split', 'Each product / service counts under its Revenue Split category (internal reference). ' + rvUnplannedNote(c), rvBars(rvPlanned(c.split), 'split'), rvTable(c.split, 'Revenue split category'), 'col-lg-6')}
+      ${rvWidget('client', 'By client', '', rvBars(c.client, 'client'), rvTable(c.client, 'Client'), 'col-lg-6')}
     </div>`;
 }
