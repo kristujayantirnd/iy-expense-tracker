@@ -115,53 +115,54 @@ function engRenderProducts() {
   $id('psList').innerHTML = `<div class="text-end mb-2">${engAllToggles('ps:', list.map((p) => p.id), 'engRenderProducts')}</div>` + list.map((p) => `
     <div class="border rounded-3 mb-3">
       <div class="d-flex justify-content-between align-items-start gap-2 px-3 py-2">
-        <div class="d-flex"><div class="pt-0">${engChevron(`ps:${p.id}`, 'engRenderProducts', p.name)}</div><div><span class="fw-bold">${esc(p.name)}</span> <span class="text-muted small ms-1">${p.items.length} item${p.items.length === 1 ? '' : 's'}</span>${engSplitBadge(p)}${p.description ? `<div class="small text-muted">${esc(p.description)}</div>` : ''}</div></div>
+        <div class="d-flex"><div class="pt-0">${engChevron(`ps:${p.id}`, 'engRenderProducts', p.name)}</div><div><span class="fw-bold">${esc(p.name)}</span> <span class="text-muted small ms-1">${p.items.length} item${p.items.length === 1 ? '' : 's'}</span>${p.description ? `<div class="small text-muted">${esc(p.description)}</div>` : ''}</div></div>
         ${engCanEdit() ? `<button class="btn btn-light border btn-sm" onclick="engOpenProduct(${p.id})"><i class="fa-solid fa-pen"></i> Edit</button>` : ''}
       </div>
       <div class="table-responsive ${E.collapsed.has(`ps:${p.id}`) ? 'd-none' : ''}"><table class="table table-sm align-middle small mb-0">
-        <thead class="bg-light"><tr><th class="ps-3">List item</th><th>Pricing model</th><th>Mandatory</th><th>Employees</th><th>Notes</th></tr></thead>
+        <thead class="bg-light"><tr><th class="ps-3">List item</th><th>Pricing model</th><th>Mandatory</th><th>Revenue split</th><th>Employees</th><th>Notes</th></tr></thead>
         <tbody>${p.items.map((it) => `<tr><td class="ps-3">${esc(it.name)}</td><td>${E.data.pricing[it.pricingModel]}</td>
           <td>${it.mandatory ? '<span class="badge badge-soft badge-soft-pending">Y</span>' : '<span class="text-muted">N</span>'}</td>
+          <td>${esc(engSplitName(it.splitCategoryId)) || '<span class="text-muted">–</span>'}</td>
           <td>${it.employeeIds.length > 1 ? engSplitText({ ...it, employeeIds: it.employeeIds.map(String) }) : it.employeeIds.map((x) => esc(engEmployee(x) || '?')).join(', ') || '<span class="text-muted">–</span>'}</td>
           <td style="white-space:pre-wrap;min-width:10rem">${esc(it.notes) || '<span class="text-muted">–</span>'}</td></tr>`).join('')
-          || '<tr><td colspan="5" class="ps-3 text-muted">No list items yet.</td></tr>'}</tbody></table></div>
+          || '<tr><td colspan="6" class="ps-3 text-muted">No list items yet.</td></tr>'}</tbody></table></div>
     </div>`).join('');
 }
 
 function engOpenProduct(id) {
   const p = id ? E.data.products.find((x) => x.id === id) : null;
-  E.product = { id: p ? p.id : null, items: (p ? p.items : []).map((it) => ({ key: String(it.id), id: it.id, name: it.name, pricingModel: it.pricingModel, mandatory: it.mandatory, prerequisites: it.prerequisites.map(String), notes: it.notes, employeeIds: it.employeeIds.map(String), employeeSplit: { ...(it.employeeSplit || {}) } })) };
+  E.product = { id: p ? p.id : null, items: (p ? p.items : []).map((it) => ({ key: String(it.id), id: it.id, name: it.name, pricingModel: it.pricingModel, mandatory: it.mandatory, prerequisites: it.prerequisites.map(String), notes: it.notes, employeeIds: it.employeeIds.map(String), employeeSplit: { ...(it.employeeSplit || {}) }, splitCategoryId: it.splitCategoryId || null })) };
   if (!p) engAddPsItem(false);
   $id('psTitle').textContent = p ? `Edit ${p.name}` : 'Add product / service';
   $id('psName').value = p ? p.name : '';
   $id('psDesc').value = p ? p.description : '';
-  $id('psSplit').innerHTML = '<option value="">None</option>' + E.data.splitCategories.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
-  $id('psSplit').value = p && p.splitCategoryId ? String(p.splitCategoryId) : '';
   $id('psDelete').classList.toggle('d-none', !p);
   engRenderPsItems();
   modal('psModal').show();
 }
 
 function engAddPsItem(render = true) {
-  E.product.items.push({ key: `n${++E.newKey}`, id: null, name: '', pricingModel: 'per_head', mandatory: false, prerequisites: [], notes: '', employeeIds: [], employeeSplit: {} });
+  E.product.items.push({ key: `n${++E.newKey}`, id: null, name: '', pricingModel: 'per_head', mandatory: false, prerequisites: [], notes: '', employeeIds: [], employeeSplit: {}, splitCategoryId: null });
   if (render) { engRenderPsItems(); $id('psItems').querySelector('tbody tr:last-child input')?.focus(); }
 }
 
 function engRenderPsItems() {
   const rows = E.product.items;
-  $id('psItems').innerHTML = `<thead class="bg-light"><tr><th style="min-width:14rem">List item</th><th style="width:11rem">Pricing model</th><th style="width:6rem">Mandatory</th><th style="min-width:12rem">Employees (optional)</th><th style="min-width:14rem">Notes</th><th style="width:3rem"></th></tr></thead><tbody>`
+  $id('psItems').innerHTML = `<thead class="bg-light"><tr><th style="min-width:14rem">List item</th><th style="width:11rem">Pricing model</th><th style="width:6rem">Mandatory</th><th style="min-width:10rem">Revenue split</th><th style="min-width:12rem">Employees (optional)</th><th style="min-width:14rem">Notes</th><th style="width:3rem"></th></tr></thead><tbody>`
     + rows.map((it, n) => `<tr>
       <td><input class="form-control form-control-sm" value="${esc(it.name)}" maxlength="200" required aria-label="List item ${n + 1} name" oninput="E.product.items[${n}].name = this.value" onchange="engRenderPsItems()"></td>
       <td>${engPricingSelect(it.pricingModel, `E.product.items[${n}].pricingModel = this.value`, false, `Pricing model, item ${n + 1}`)}</td>
       <td><select class="form-select form-select-sm" aria-label="Mandatory, item ${n + 1}" onchange="E.product.items[${n}].mandatory = this.value === 'Y'">
         <option ${it.mandatory ? '' : 'selected'}>N</option><option ${it.mandatory ? 'selected' : ''}>Y</option></select></td>
+      <td><select class="form-select form-select-sm" aria-label="Revenue split category, item ${n + 1}" onchange="E.product.items[${n}].splitCategoryId = Number(this.value) || null">
+        <option value="">None</option>${E.data.splitCategories.map((c) => `<option value="${c.id}" ${c.id === it.splitCategoryId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></td>
       <td><div class="d-flex gap-1 align-items-center">${engMulti(it.key, E.data.employees.map((u) => ({ value: String(u.id), label: u.name })), it.employeeIds, 'engPsEmployees')}
         <button type="button" class="btn btn-light border btn-sm px-2 flex-shrink-0 ${it.employeeIds.length > 1 ? '' : 'invisible'}" id="ps-split-${esc(it.key)}" onclick="engOpenSplit('${esc(it.key)}')"
           title="Revenue split between these employees" aria-label="Revenue split between the employees of item ${n + 1}"><i class="fa-solid fa-circle-info"></i></button></div>
         ${it.employeeIds.length > 1 ? `<div class="text-muted" style="font-size:10px">${engSplitText(it)}</div>` : ''}</td>
       <td><textarea class="form-control form-control-sm" rows="1" maxlength="1000" aria-label="Notes, item ${n + 1}" oninput="E.product.items[${n}].notes = this.value">${esc(it.notes)}</textarea></td>
       <td><button type="button" class="btn btn-outline-danger btn-sm" onclick="engRemovePsItem(${n})" aria-label="Remove list item ${n + 1}"><i class="fa-solid fa-xmark"></i></button></td></tr>`).join('')
-    + (rows.length ? '' : '<tr><td colspan="6" class="text-muted">No list items. Add one.</td></tr>') + '</tbody>';
+    + (rows.length ? '' : '<tr><td colspan="7" class="text-muted">No list items. Add one.</td></tr>') + '</tbody>';
 }
 
 function engPsEmployees(key, values) {
@@ -253,20 +254,17 @@ function engRemovePsItem(n) {
   engRenderPsItems();
 }
 
-/* ---------- Revenue Split categories (internal reference; tagged on products / services) ---------- */
+/* ---------- Revenue Split categories (internal reference; tagged on list items) ---------- */
 
-function engSplitBadge(p) {
-  const c = p.splitCategoryId && E.data.splitCategories.find((x) => x.id === p.splitCategoryId);
-  return c ? ` <span class="badge bg-info-subtle text-info-emphasis border ms-1" title="Revenue split category"><i class="fa-solid fa-chart-pie me-1"></i>${esc(c.name)}</span>` : '';
-}
+const engSplitName = (id) => (id && E.data.splitCategories.find((c) => c.id === id)?.name) || '';
 
 function engRenderSplits() {
   if (!E.data || !$id('splitList')) return;
   const ro = !engCanEdit();
   const list = E.data.splitCategories;
-  $id('splitList').innerHTML = list.length ? `<table class="table table-sm align-middle small mb-0"><thead class="bg-light"><tr><th class="ps-3">Category</th><th>Products / services tagged</th><th style="width:8rem"></th></tr></thead><tbody>
+  $id('splitList').innerHTML = list.length ? `<table class="table table-sm align-middle small mb-0"><thead class="bg-light"><tr><th class="ps-3">Category</th><th>List items tagged</th><th style="width:8rem"></th></tr></thead><tbody>
     ${list.map((c) => `<tr><td class="ps-3 fw-semibold">${esc(c.name)}</td>
-      <td>${E.data.products.filter((p) => p.splitCategoryId === c.id).map((p) => esc(p.name)).join(', ') || '<span class="text-muted">None yet</span>'}</td>
+      <td>${E.data.products.flatMap((p) => p.items.filter((it) => it.splitCategoryId === c.id).map((it) => `${esc(p.name)}: ${esc(it.name)}`)).join(', ') || '<span class="text-muted">None yet</span>'}</td>
       <td class="text-end text-nowrap">${ro ? '' : `<button class="btn btn-light border btn-sm" onclick="engRenameSplit(${c.id})" aria-label="Rename ${esc(c.name)}"><i class="fa-solid fa-pen"></i></button>
         <button class="btn btn-outline-danger btn-sm" onclick="engDeleteSplit(${c.id})" aria-label="Delete ${esc(c.name)}"><i class="fa-solid fa-trash"></i></button>`}</td></tr>`).join('')}
     </tbody></table>` : `<div class="text-muted text-center py-4">No revenue split categories yet.${ro ? '' : ' Add the first one.'}</div>`;
@@ -283,13 +281,13 @@ async function engRenameSplit(id) {
 }
 async function engDeleteSplit(id) {
   const c = E.data.splitCategories.find((x) => x.id === id);
-  if (!confirm(`Delete "${c.name}"?${c.productCount ? ` ${c.productCount} product(s) tagged to it will become untagged.` : ''}`)) return;
+  if (!confirm(`Delete "${c.name}"?${c.itemCount ? ` ${c.itemCount} list item(s) tagged to it will become untagged.` : ''}`)) return;
   await engPost({ action: 'deleteSplitCategory', id }, 'Deleted');
 }
 
 async function engSaveProduct(ev) {
   ev.preventDefault();
-  const body = { action: 'product', product: { id: E.product.id, name: $id('psName').value, description: $id('psDesc').value, splitCategoryId: $id('psSplit').value || null, items: E.product.items } };
+  const body = { action: 'product', product: { id: E.product.id, name: $id('psName').value, description: $id('psDesc').value, items: E.product.items } };
   if (await engPost(body, 'Saved')) modal('psModal').hide();
 }
 

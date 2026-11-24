@@ -356,11 +356,15 @@ create unique index if not exists email_log_live on email_log (job_key) where st
 create unique index if not exists email_log_dry on email_log (job_key, day) where status = 'would_send';
 create index if not exists email_log_ref on email_log (kind, ref_id);
 
--- Revenue Planner · internal Revenue Split categories; each product / service may be tagged to one.
+-- Revenue Planner · internal Revenue Split categories; each list item (ps_items) may be tagged to one.
 create table if not exists revenue_split_categories (
   id serial primary key,
   name text not null,
   created_at timestamptz not null default now()
 );
 create unique index if not exists revenue_split_categories_name_key on revenue_split_categories (lower(name));
+alter table ps_items add column if not exists split_category_id int references revenue_split_categories(id) on delete set null;
+-- Tags were briefly on whole products: copied down to their list items once, then cleared there (the product column is unused).
 alter table ps_products add column if not exists split_category_id int references revenue_split_categories(id) on delete set null;
+update ps_items i set split_category_id = p.split_category_id from ps_products p where p.id = i.product_id and p.split_category_id is not null and i.split_category_id is null;
+update ps_products set split_category_id = null where split_category_id is not null;

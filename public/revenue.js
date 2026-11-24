@@ -77,7 +77,6 @@ function rvCompute() {
   const byInv = new Map(inv.map((i) => [i.id, i]));
   const allocs = RV.data.allocations.filter((a) => byInv.has(a.invoiceId));
   const groups = { product: new Map(), item: new Map(), split: new Map(), employee: new Map(), month: new Map(), client: new Map() };
-  const splitOf = new Map(E.data.products.map((p) => [p.id, E.data.splitCategories.find((c) => c.id === p.splitCategoryId)]));
   const add = (g, key, label, st, amt, extra = {}) => {
     if (!g.has(key)) g.set(key, { key, label, received: 0, receivable: 0, upcoming: 0, total: 0, ...extra });
     const row = g.get(key); row[st] += amt; row.total += amt;
@@ -98,7 +97,7 @@ function rvCompute() {
       const pname = it ? it.product : 'Removed item';
       add(groups.product, 'p' + (it ? it.productId : 0), pname, st, a.amount);
       add(groups.item, a.itemId, it ? it.name : 'Removed item', st, a.amount, { productKey: 'p' + (it ? it.productId : 0) });
-      const cat = it && splitOf.get(it.productId);
+      const cat = it && E.data.splitCategories.find((x) => x.id === it.splitCategoryId);
       if (cat) add(groups.split, 'c' + cat.id, cat.name, st, a.amount);
       else add(groups.split, '_untagged', 'No category tagged', st, a.amount, { muted: true });
       // the plan row's own employees and split if it has them, else the list item's
@@ -237,7 +236,7 @@ function rvRender() {
       ${rvWidget('month', 'By month (invoice date)', '', rvColumns(c.month), rvTable(c.month, 'Month'), 'col-12')}
       ${rvWidget('product', 'By product / service', rvUnplannedNote(c), rvBars(rvPlanned(c.product), 'product'), rvTable(c.product, 'Product / service', true, c.item), 'col-lg-6')}
       ${rvWidget('employee', 'By employee', "From each plan row's employees and split (set in the plan, else in Products &amp; Services; equal shares if no split). " + rvUnplannedNote(c), rvBars(rvPlanned(c.employee), 'employee'), rvTable(c.employee, 'Employee'), 'col-lg-6')}
-      ${rvWidget('split', 'By revenue split', 'Each product / service counts under its Revenue Split category (internal reference). ' + rvUnplannedNote(c), rvBars(rvPlanned(c.split), 'split'), rvTable(c.split, 'Revenue split category'), 'col-lg-6')}
+      ${rvWidget('split', 'By revenue split', 'Each list item counts under its Revenue Split category (internal reference). ' + rvUnplannedNote(c), rvBars(rvPlanned(c.split), 'split'), rvTable(c.split, 'Revenue split category'), 'col-lg-6')}
       ${rvWidget('client', 'By client', '', rvBars(c.client, 'client'), rvTable(c.client, 'Client'), 'col-lg-6')}
     </div>`;
 }

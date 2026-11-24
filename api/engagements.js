@@ -41,8 +41,8 @@ export const signedOf = (it) => (it.signedUp == null ? actualOf(it) : r2(Number(
 
 async function readAll(db) {
   const [products, items, cards, cardItems, plans, planItems, clients, employees, schedule, splitCategories, hidden] = await db.transaction([
-    db`select id, name, description, split_category_id as "splitCategoryId" from ps_products order by lower(name)`,
-    db`select id, product_id as "productId", name, pricing_model as "pricingModel", mandatory, prerequisites, notes, employee_ids as "employeeIds", employee_split as "employeeSplit" from ps_items order by product_id, sort, id`,
+    db`select id, name, description from ps_products order by lower(name)`,
+    db`select id, product_id as "productId", name, pricing_model as "pricingModel", mandatory, prerequisites, notes, employee_ids as "employeeIds", employee_split as "employeeSplit", split_category_id as "splitCategoryId" from ps_items order by product_id, sort, id`,
     db`select id, name, description, to_char(updated_at at time zone 'Asia/Kolkata', 'DD/MM/YYYY') as "updatedOn" from rate_cards order by lower(name)`,
     db`select rate_card_id as "rateCardId", item_id as "itemId", unit_price::float8 as "unitPrice", pricing_model as "pricingModel", mandatory, prerequisites
        from rate_card_items order by rate_card_id, sort, id`,
@@ -61,7 +61,7 @@ async function readAll(db) {
               s.particulars, to_char(coalesce(r.due_date, s.due_date), 'YYYY-MM-DD') as "dueDate", s.po_number as "poNumber",
               r.status, r.invoice_number as "invoiceNumber", to_char(r.invoice_date, 'YYYY-MM-DD') as "currentDate"
        from plan_invoices s left join receivable_invoices r on r.id = s.invoice_id order by s.plan_id, s.seq`,
-    db`select c.id, c.name, (select count(*)::int from ps_products p where p.split_category_id = c.id) as "productCount"
+    db`select c.id, c.name, (select count(*)::int from ps_items i where i.split_category_id = c.id) as "itemCount"
        from revenue_split_categories c order by lower(c.name)`,
     db`select value from settings where key = 'revenueHiddenWidgets'`,
   ]);
@@ -94,7 +94,13 @@ async function hideWidget(db, body) {
   return { notice: body.hidden === true ? 'Widget hidden for everyone' : 'Widget shown again for everyone' };
 }
 
-/* ---------- Revenue Split categories ---------- */
+/* ---------- Revenue Split categories (tagged on list items) ---------- */
+
+function splitCategoryOf(v, known) {
+  const id = intId(v, 'revenue split category');
+  if (!known.has(id)) throw new Bad('A revenue split category no longer exists, please reload');
+  return id;
+}
 
 async function saveSplitCategory(db, body) {
   const name = text(body.name, 100, true, 'category name');
@@ -151,8 +157,7 @@ async function saveProduct(db, body) {
   const p = body.product || {};
   const name = text(p.name, 150, true, 'product or service name');
   const description = text(p.description, 1000, false, 'description');
-  const splitCategoryId = p.splitCategoryId ? intId(p.splitCategoryId) : null;
-  if (splitCategoryId && !(await db`select 1 from revenue_split_categories where id = ${splitCategoryId}`).length) throw new Bad('That revenue split category no longer exists, please reload');
+  const splitIds = new Set((await db`select id from revenue_split_categories`).map((r) => r.id));
   const rows = Array.isArray(p.items) ? p.items : [];
   if (rows.length > 200) throw new Bad('Up to 200 list items per product or service');
   const known = await itemIds(db);
@@ -164,7 +169,8 @@ async function saveProduct(db, body) {
     keys.add(key);
     return { key, id: it.id ? intId(it.id) : null, name: text(it.name, 200, true, `name of list item ${n + 1}`), pricingModel: pricing(it.pricingModel),
       mandatory: it.mandatory === true, prerequisites: [...new Set((Array.isArray(it.prerequisites) ? it.prerequisites : []).map(String))].filter((k) => k !== key),
-      notes: text(it.notes, 1000, false, `notes of list item ${n + 1}`), employeeIds: employeesOf(it.employeeIds, staff) };
+      notes: text(it.notes, 1000, false, `notes of list item ${n + 1}`), employeeIds: employeesOf(it.employeeIds, staff),
+      splitCategoryId: it.splitCategoryId ? splitCategoryOf(it.splitCategoryId, splitIds) : null };
   });
   for (const [n, it] of items.entries()) it.employeeSplit = splitOf(rows[n].employeeSplit, it.employeeIds, it.name);
   const lower = items.map((i) => i.name.toLowerCase());
@@ -187,10 +193,10 @@ async function saveProduct(db, body) {
   }
   try {
     if (id) {
-      const done = await db`update ps_products set name = ${name}, description = ${description}, split_category_id = ${splitCategoryId} where id = ${id} returning id`;
+      const done = await db`update ps_products set name = ${name}, description = ${description} where id = ${id} returning id`;
       if (!done.length) throw new Bad('That product or service no longer exists');
     } else {
-      [{ id }] = await db`insert into ps_products (name, description, split_category_id) values (${name}, ${description}, ${splitCategoryId}) returning id`;
+      [{ id }] = await db`insert into ps_products (name, description) values (${name}, ${description}) returning id`;
     }
   } catch (e) {
     if (e.code === '23505') throw new Bad('A product or service with that name already exists');
@@ -215,7 +221,7 @@ async function saveProduct(db, body) {
   await db.transaction(items.map((it, n) => db`
     update ps_items set name = ${it.name}, pricing_model = ${it.pricingModel}, mandatory = ${it.mandatory},
                         prerequisites = ${it.prerequisites.map(toId)}::int[], notes = ${it.notes}, employee_ids = ${it.employeeIds}::int[],
-                        employee_split = ${JSON.stringify(it.employeeSplit)}::jsonb, sort = ${n}
+                        employee_split = ${JSON.stringify(it.employeeSplit)}::jsonb, split_category_id = ${it.splitCategoryId}, sort = ${n}
     where id = ${idOf.get(it.key)}`));
   return { notice: 'Product / service saved', id };
 }
