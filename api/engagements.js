@@ -470,14 +470,14 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const me = await requireUser(req, res);
   if (!me) return;
-  const canEdit = isFinanceAdmin(me);
-  if (!canEdit && me.role !== 'management') return res.status(403).json({ error: 'You do not have access to this' });
+  const canEdit = isFinanceAdmin(me) || me.role === 'management';
+  if (!canEdit) return res.status(403).json({ error: 'You do not have access to this' });
   const db = sql();
   try {
     let out = {};
     if (req.method === 'GET' && req.query.view === 'revenue') out = await revenue(db);
     if (req.method === 'POST') {
-      if (!canEdit) return res.status(403).json({ error: 'Only Admin and Finance Admin can change these' });
+      if (!canEdit) return res.status(403).json({ error: 'Only Admin, Management and Finance Admin can change these' });
       out = await act(db, me, req.body);
     } else if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
     return res.status(200).json({ ...(await readAll(db)), ...out, pricing: PRICING, canEdit, admin: me.role === 'admin' });

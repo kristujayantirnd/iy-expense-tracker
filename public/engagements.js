@@ -1,5 +1,5 @@
 // Receivables · Products & Services, Rate Cards and Engagement Plans (talks to /api/engagements).
-// Admin and Finance Admin edit; Management sees the same screens read-only.
+// Admin, Management and Finance Admin edit.
 // Uses $id, toast and modal from invoice-automator.js, and esc / formatINR from the page.
 const E = { data: null, loading: null, product: null, card: null, plan: null, newKey: 0 };
 const UNIT_SHORT = { per_head: 'hd', per_head_month: 'hd×mo', per_batch: 'bt', per_hour: 'hr', per_day: 'day', per_month: 'mo', fixed: 'fix' };
