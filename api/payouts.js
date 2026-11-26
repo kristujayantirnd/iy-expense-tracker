@@ -67,7 +67,7 @@ async function readState(db, me) {
               i.total::float8 as total, i.status, i.note, i.payment_status as "paymentStatus", i.drive_url as "driveUrl", i.drive_error as "driveError", i.direct, u.email,
               to_char(i.verified_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') as "verifiedAt", (select coalesce(nullif(v.name, ''), v.email) from users v where v.id = i.verified_by) as "verifiedBy", case when i.direct then 'Direct Expense' else coalesce(nullif(u.name, ''), nullif(u.profile->>'name', ''), u.email) end as name
        from invoices i join users u on u.id = i.user_id
-       where ${finance} and i.status = 'approved' and not i.direct or ${all} or i.user_id = ${me.id}
+       where ${finance} and i.status = 'approved' or ${all} or i.user_id = ${me.id}
        order by i.invoice_date desc, i.id desc`,
     db`select id, name from categories order by name`,
     all
@@ -306,8 +306,8 @@ async function act(db, me, body) {
       if (me.role !== 'finance' && !admin) throw new Bad('Only the Finance Team can verify invoices');
       const done = body.verified === true;
       const rows = await db`update invoices set verified_at = case when ${done} then now() end, verified_by = case when ${done} then ${me.id}::int end
-                            where id = ${intId(body.id)} and status = 'approved' and not direct returning id`;
-      if (!rows.length) throw new Bad('Only approved employee invoices can be verified');
+                            where id = ${intId(body.id)} and status = 'approved' returning id`;
+      if (!rows.length) throw new Bad('Only approved invoices can be verified');
       return { notice: done ? 'Marked as verification completed' : 'Marked as verification pending' };
     }
     case 'payment': {

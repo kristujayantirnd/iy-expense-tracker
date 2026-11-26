@@ -464,7 +464,7 @@
       admin: [['invoices', 'Invoices'], ['profile', 'My Profile'], ['register', 'Payout Register'], ['salaries', 'Employees Salary'], ['users', 'Logins & Salaries']],
       management: [['invoices', 'Invoices'], ['profile', 'My Profile'], ['register', 'Payout Register'], ['salaries', 'Employees Salary']],
       employee: [['invoices', 'My Invoices'], ['profile', 'My Profile']],
-      finance: [['finSalary', 'Salary Invoices'], ['finReimb', 'Reimbursement Invoices']],
+      finance: [['finSalary', 'Salary Invoices'], ['finReimb', 'Reimbursement Invoices'], ['finDirect', 'Direct Expense Invoices']],
     };
     const PROFILE_FIELDS = ['name', 'address', 'phone', 'accountNumber', 'branch', 'bank', 'ifsc', 'pan'];
     const EMPLOYER_FIELDS = ['companyName', 'accountNumber', 'bank', 'ifsc', 'micr', 'bankAddress', 'gstin', 'pan'];
@@ -1099,21 +1099,22 @@ function doGet(e) {
 
     function renderFinance() {
       if (!state || !currentTab || !currentTab.startsWith('fin')) return;
-      const kind = currentTab === 'finSalary' ? 'salary' : 'reimbursement';
-      $('finTitle').innerText = kind === 'salary' ? 'Salary Invoices' : 'Reimbursement Invoices';
+      const kind = { finSalary: 'salary', finReimb: 'reimbursement', finDirect: 'direct' }[currentTab];
+      $('finTitle').innerText = { salary: 'Salary Invoices', reimbursement: 'Reimbursement Invoices', direct: 'Direct Expense Invoices' }[kind];
       const from = $('finFrom').value, to = $('finTo').value;
       const f = new Date(from + 'T00:00:00');
       $('finMonth').innerText = from && from.endsWith('-01') && to === ymd(new Date(f.getFullYear(), f.getMonth() + 1, 0)) ? `${MONTHS[f.getMonth()]} ${f.getFullYear()}` : 'Custom range';
-      const mine = state.invoices.filter((i) => i.kind === kind);
+      const mine = state.invoices.filter((i) => (kind === 'direct' ? i.direct : i.kind === kind && !i.direct));
       const people = [...new Map(mine.map((i) => [i.userId, i.name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
       const pick = $('finUser').value;
       $('finUser').innerHTML = '<option value="">All employees</option>' + people.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('');
       $('finUser').value = people.some(([id]) => String(id) === pick) ? pick : '';
+      $('finUser').closest('div').classList.toggle('hidden', kind === 'direct'); // direct expenses have no employee
       const user = $('finUser').value, ver = $('finVerify').value, q = $('finSearch').value.trim().toLowerCase();
       const list = mine.filter((i) => (!from || i.date >= from) && (!to || i.date <= to) && (!user || String(i.userId) === user)
         && (!ver || (ver === 'done') === Boolean(i.verifiedAt)) && (!q || `${invNo(i)} ${i.number ?? ''} ${i.name}`.toLowerCase().includes(q)));
       $('finTotal').innerText = `${list.length} invoice${list.length === 1 ? '' : 's'} · ${rs(list.reduce((s, i) => s + i.total, 0))}`;
-      $('finTable').innerHTML = `<tr><th class="th">No.</th><th class="th">Employee</th><th class="th">Date</th><th class="th text-right">Amount</th><th class="th">Verification</th><th class="th"></th></tr>`
+      $('finTable').innerHTML = `<tr><th class="th">No.</th><th class="th">${kind === 'direct' ? 'Type' : 'Employee'}</th><th class="th">Date</th><th class="th text-right">Amount</th><th class="th">Verification</th><th class="th"></th></tr>`
         + (list.map((i) => {
           const cat = [...new Set((i.items || []).map((it) => catName(it.categoryId)).filter(Boolean))].join(', ');
           return `<tr><td class="td font-mono">${invNo(i)}${cat ? `<div class="text-xs text-slate-400 font-sans">${esc(cat)}</div>` : ''}</td><td class="td">${esc(i.name)}</td>
