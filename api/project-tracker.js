@@ -43,6 +43,7 @@ export default async function handler(req, res) {
       return res.status(302).end();
     }
     if (!me.active) return page(res, 403, 'This login has been deactivated. Please contact the admin.');
+    if (me.role === 'finance') { res.setHeader('Location', '/payouts.html'); return res.status(302).end(); } // Finance Team: invoices only
     const ownerIds = (await db`select owner_id from pt_owner_links where user_id = ${me.id} order by owner_name`).map((r) => r.owner_id);
     // A Project Tracker admin is admin there only; the main role still governs this app's other modules.
     const role = me.extra_roles.includes('pt_admin') ? 'admin' : me.role;

@@ -55,6 +55,7 @@
       const state = await res.json().catch(() => null);
       if (!res.ok || !state) { showMessage('Something went wrong, please try again.'); return; }
       const me = state.me;
+      if (me.role === 'finance') { location.href = '/payouts.html'; return; } // the Finance Team has invoices only
       document.getElementById('currentUser').innerText = me.email;
       renderModules(document.getElementById('moduleNav'), { role: me.role, ptLinked: me.ptLinked, extraRoles: me.extraRoles, current: 'projects' });
       if (me.role === 'employee' && !me.ptLinked) {

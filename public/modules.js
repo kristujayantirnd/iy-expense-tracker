@@ -4,6 +4,7 @@
 // navElement is the page header's old launcher slot; it is left empty.
 function renderModules(el, { role, ptLinked, extraRoles = [], current }) {
   const staff = role === 'admin' || role === 'management';
+  if (role === 'finance') { ptLinked = false; extraRoles = extraRoles.filter((r) => r === 'finance_admin'); } // invoices (and Finance Admin modules) only
   const mods = [
     { key: 'tracker', label: 'Expense Dashboard', href: '/', icon: 'fa-chart-pie', show: staff },
     { key: 'priorities', label: 'IY Strategy', href: '/priorities.html', icon: 'fa-bullseye', show: staff },

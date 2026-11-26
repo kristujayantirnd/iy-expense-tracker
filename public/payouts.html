@@ -1428,7 +1428,8 @@ function doPost(e) {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) { $('loginError').innerText = data.error || 'Sign in failed'; return; }
         // Came from the Project Tracker (its "Sign in with Invincible YOU", or the Projects page): open it here.
-        const next = new URLSearchParams(location.search).get('next');
+        // The Finance Team always lands on its invoices, wherever the sign-in came from.
+        const next = data.role === 'finance' ? null : new URLSearchParams(location.search).get('next');
         if (['project-tracker', 'projects'].includes(next)) { location.href = '/projects.html'; return; }
         if (next === 'priorities' && data.role !== 'employee') { location.href = '/priorities.html'; return; }
         if (next === 'receivables' && (data.role !== 'employee' || data.extraRoles.includes('finance_admin'))) { location.href = '/receivables.html'; return; }
