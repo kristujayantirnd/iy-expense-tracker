@@ -84,6 +84,9 @@ create table if not exists bills (
 alter table invoices add column if not exists payment_status text not null default '';
 alter table invoices add column if not exists drive_url text not null default '';
 alter table invoices add column if not exists drive_error text not null default '';
+-- Finance Team check of an approved invoice (null = verification pending).
+alter table invoices add column if not exists verified_at timestamptz;
+alter table invoices add column if not exists verified_by integer references users(id);
 
 -- Optional direct-expense category for reimbursements, and admin can cancel approved invoices.
 alter table invoices add column if not exists category_id text references categories(id) on delete set null;

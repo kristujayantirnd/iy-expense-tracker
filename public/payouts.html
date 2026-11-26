@@ -111,7 +111,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 id="finTitle" class="text-lg font-semibold text-slate-100">Salary Invoices</h2>
-          <p class="text-xs text-slate-400">Invoices approved by the admin. PDF opens the invoice with its bills attached.</p>
+          <p class="text-xs text-slate-400">Invoices approved by the admin. View opens the invoice with its bills attached; mark it verified once checked.</p>
         </div>
         <p id="finTotal" class="text-sm font-semibold text-slate-100"></p>
       </div>
@@ -127,8 +127,8 @@
         <div><label class="lbl" for="finFrom">From</label><input id="finFrom" type="date" class="inp !py-1.5" onchange="renderFinance()"></div>
         <div><label class="lbl" for="finTo">To</label><input id="finTo" type="date" class="inp !py-1.5" onchange="renderFinance()"></div>
         <div><label class="lbl" for="finUser">Employee</label><select id="finUser" class="inp !py-1.5" onchange="renderFinance()"></select></div>
-        <div><label class="lbl" for="finPay">Payment</label>
-          <select id="finPay" class="inp !py-1.5" onchange="renderFinance()"><option value="">All</option><option value="approved">Approved</option><option value="submitted">Submitted</option><option value="paid">Payment Completed</option></select></div>
+        <div><label class="lbl" for="finVerify">Verification</label>
+          <select id="finVerify" class="inp !py-1.5" onchange="renderFinance()"><option value="">All</option><option value="pending" selected>Pending</option><option value="done">Completed</option></select></div>
         <div><label class="lbl" for="finSearch">Search</label><input id="finSearch" type="search" oninput="renderFinance()" placeholder="Invoice no. or employee" class="inp !w-56 !py-1.5 text-xs"></div>
       </div>
       <div class="overflow-x-auto"><table class="w-full" id="finTable"></table></div>
@@ -398,6 +398,21 @@
     </form>
   </div>
 
+  <!-- INVOICE PDF (Finance Team): the invoice with its bills, and its verification -->
+  <div id="pdfModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4" onclick="if (event.target === this) closePdf()">
+    <div class="card w-full max-w-5xl p-4 flex flex-col gap-3 h-[92vh]">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="pdfTitle" class="text-lg font-semibold text-slate-100"></h3>
+        <div class="flex items-center gap-2">
+          <span id="pdfVerified" class="text-xs"></span>
+          <button type="button" id="pdfVerifyBtn" class="btn-primary" onclick="verifyFromPdf()"></button>
+          <button type="button" onclick="closePdf()" aria-label="Close" class="p-1 text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+      </div>
+      <iframe id="pdfFrame" title="Invoice PDF" class="w-full flex-1 rounded border border-slate-700 bg-white"></iframe>
+    </div>
+  </div>
+
   <!-- EARLIER SALARIES (the 'i' button in Logins & Salaries) -->
   <div id="earlierModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeModal('earlierModal')">
     <div class="card w-full max-w-lg p-5 space-y-3 max-h-[85vh] overflow-y-auto">
@@ -634,7 +649,7 @@
         return `<tr><td class="td font-mono">${invNo(i)}</td><td class="td">${kindLabel(i.kind)}${cat ? `<div class="text-xs text-slate-400">${esc(cat)}</div>` : ''}</td>
           ${role !== 'employee' ? `<td class="td">${esc(i.name)}</td>` : ''}
           <td class="td">${showDate(i.date)}</td><td class="td text-right">${rs(i.total)}</td>
-          <td class="td">${statusBadge(i)}${note}${driveCell(i)}</td><td class="td"><div class="flex gap-1 justify-end">${actions.join('')}</div></td></tr>`;
+          <td class="td">${statusBadge(i)}${i.verifiedAt ? `<div class="text-xs text-emerald-700 mt-1" title="${esc(i.verifiedAt)}"><i class="fa-solid fa-check"></i> Verified by ${esc(i.verifiedBy || 'Finance')}</div>` : ''}${note}${driveCell(i)}</td><td class="td"><div class="flex gap-1 justify-end">${actions.join('')}</div></td></tr>`;
       }).join('');
       $('invoiceTable').innerHTML = head + (rows || `<tr><td class="td text-slate-400" colspan="7">${q || filter ? 'No invoices match.' : 'No invoices yet.'}</td></tr>`);
     }
@@ -1092,17 +1107,48 @@ function doGet(e) {
       const pick = $('finUser').value;
       $('finUser').innerHTML = '<option value="">All employees</option>' + people.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('');
       $('finUser').value = people.some(([id]) => String(id) === pick) ? pick : '';
-      const user = $('finUser').value, pay = $('finPay').value, q = $('finSearch').value.trim().toLowerCase();
+      const user = $('finUser').value, ver = $('finVerify').value, q = $('finSearch').value.trim().toLowerCase();
       const list = mine.filter((i) => (!from || i.date >= from) && (!to || i.date <= to) && (!user || String(i.userId) === user)
-        && (!pay || (i.paymentStatus || 'approved') === pay) && (!q || `${invNo(i)} ${i.number ?? ''} ${i.name}`.toLowerCase().includes(q)));
+        && (!ver || (ver === 'done') === Boolean(i.verifiedAt)) && (!q || `${invNo(i)} ${i.number ?? ''} ${i.name}`.toLowerCase().includes(q)));
       $('finTotal').innerText = `${list.length} invoice${list.length === 1 ? '' : 's'} · ${rs(list.reduce((s, i) => s + i.total, 0))}`;
-      $('finTable').innerHTML = `<tr><th class="th">No.</th><th class="th">Employee</th><th class="th">Date</th><th class="th text-right">Amount</th><th class="th">Status</th><th class="th"></th></tr>`
+      $('finTable').innerHTML = `<tr><th class="th">No.</th><th class="th">Employee</th><th class="th">Date</th><th class="th text-right">Amount</th><th class="th">Verification</th><th class="th"></th></tr>`
         + (list.map((i) => {
           const cat = [...new Set((i.items || []).map((it) => catName(it.categoryId)).filter(Boolean))].join(', ');
           return `<tr><td class="td font-mono">${invNo(i)}${cat ? `<div class="text-xs text-slate-400 font-sans">${esc(cat)}</div>` : ''}</td><td class="td">${esc(i.name)}</td>
-            <td class="td">${showDate(i.date)}</td><td class="td text-right">${rs(i.total)}</td><td class="td">${statusBadge(i)}</td>
-            <td class="td"><div class="flex justify-end"><button class="btn" onclick="printInvoice(${i.id})" title="Invoice with attached bills as one PDF"><i class="fa-solid fa-file-pdf"></i>PDF</button></div></td></tr>`;
-        }).join('') || `<tr><td class="td text-slate-400" colspan="6">No approved ${kind} invoices match.</td></tr>`);
+            <td class="td">${showDate(i.date)}</td><td class="td text-right">${rs(i.total)}</td><td class="td">${verifiedBadge(i)}</td>
+            <td class="td"><div class="flex justify-end gap-1"><button class="btn" onclick="openPdf(${i.id})" title="Invoice with attached bills"><i class="fa-solid fa-file-pdf"></i>View</button>
+              <label class="btn cursor-pointer"><input type="checkbox" ${i.verifiedAt ? 'checked' : ''} onchange="setVerified(${i.id}, this.checked)" aria-label="Verification completed for ${invNo(i)}"> Verified</label></div></td></tr>`;
+        }).join('') || `<tr><td class="td text-slate-400" colspan="6">No ${ver === 'pending' ? 'invoices pending verification' : 'invoices'} match.</td></tr>`);
+    }
+
+    const verifiedBadge = (i) => i.verifiedAt
+      ? `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700" title="By ${esc(i.verifiedBy || '')} on ${esc(i.verifiedAt)}">Completed</span><div class="text-xs text-slate-400 mt-1">${esc(i.verifiedBy || '')}</div>`
+      : '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700">Pending</span>';
+
+    let pdfId = null;
+    function openPdf(id) {
+      pdfId = id;
+      const i = state.invoices.find((x) => x.id === id);
+      $('pdfTitle').innerText = `${invNo(i)} · ${i.name}`;
+      $('pdfFrame').src = `/api/invoice-pdf?id=${id}`;
+      showPdfVerified();
+      $('pdfModal').classList.remove('hidden');
+    }
+    function showPdfVerified() {
+      const i = state.invoices.find((x) => x.id === pdfId);
+      if (!i) return;
+      $('pdfVerified').innerHTML = verifiedBadge(i).replace(/<div.*<\/div>/, '');
+      $('pdfVerifyBtn').innerHTML = i.verifiedAt ? '<i class="fa-solid fa-rotate-left"></i>Mark pending' : '<i class="fa-solid fa-check"></i>Mark verification completed';
+    }
+    function closePdf() { $('pdfModal').classList.add('hidden'); $('pdfFrame').src = 'about:blank'; pdfId = null; }
+    async function setVerified(id, verified) {
+      const res = await post({ action: 'verify', id, verified });
+      if (res) toast(res.notice, 'success'); else renderFinance();
+      showPdfVerified();
+    }
+    function verifyFromPdf() {
+      const i = state.invoices.find((x) => x.id === pdfId);
+      if (i) setVerified(i.id, !i.verifiedAt);
     }
 
     function shiftRegisterMonth(step) {

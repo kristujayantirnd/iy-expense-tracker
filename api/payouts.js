@@ -64,7 +64,8 @@ async function readState(db, me) {
   const all = me.role !== 'employee' && !finance;
   const [invoices, categories, users, revisions] = await db.transaction([
     db`select i.id, i.user_id as "userId", i.kind, i.number, to_char(i.invoice_date, 'YYYY-MM-DD') as date, i.items,
-              i.total::float8 as total, i.status, i.note, i.payment_status as "paymentStatus", i.drive_url as "driveUrl", i.drive_error as "driveError", i.direct, u.email, case when i.direct then 'Direct Expense' else coalesce(nullif(u.name, ''), nullif(u.profile->>'name', ''), u.email) end as name
+              i.total::float8 as total, i.status, i.note, i.payment_status as "paymentStatus", i.drive_url as "driveUrl", i.drive_error as "driveError", i.direct, u.email,
+              to_char(i.verified_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') as "verifiedAt", (select coalesce(nullif(v.name, ''), v.email) from users v where v.id = i.verified_by) as "verifiedBy", case when i.direct then 'Direct Expense' else coalesce(nullif(u.name, ''), nullif(u.profile->>'name', ''), u.email) end as name
        from invoices i join users u on u.id = i.user_id
        where ${finance} and i.status = 'approved' and not i.direct or ${all} or i.user_id = ${me.id}
        order by i.invoice_date desc, i.id desc`,
@@ -301,6 +302,14 @@ async function act(db, me, body) {
       if (inv?.status !== 'approved') throw new Bad('Only approved invoices are copied to Drive');
       return copyToDrive(db, intId(body.id));
     }
+    case 'verify': { // Finance Team: verification completed (or back to pending)
+      if (me.role !== 'finance' && !admin) throw new Bad('Only the Finance Team can verify invoices');
+      const done = body.verified === true;
+      const rows = await db`update invoices set verified_at = case when ${done} then now() end, verified_by = case when ${done} then ${me.id}::int end
+                            where id = ${intId(body.id)} and status = 'approved' and not direct returning id`;
+      if (!rows.length) throw new Bad('Only approved employee invoices can be verified');
+      return { notice: done ? 'Marked as verification completed' : 'Marked as verification pending' };
+    }
     case 'payment': {
       if (!admin) throw new Bad('Only the admin can update payment status');
       if (!['', 'submitted', 'paid'].includes(body.paymentStatus)) throw new Bad('Unknown payment status');
@@ -380,7 +389,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ rows: await registerRows(db, from, to, { userId, kind }) });
     }
     if (req.method === 'POST') {
-      if (me.role === 'finance') return res.status(403).json({ error: 'The Finance Team can only view invoices' });
+      if (me.role === 'finance' && req.body?.action !== 'verify') return res.status(403).json({ error: 'The Finance Team can only view and verify invoices' });
       const out = await act(db, me, req.body);
       // Re-read the user so profile/salary changes show up straight away.
       Object.assign(me, (await db`select profile from users where id = ${me.id}`)[0]);
