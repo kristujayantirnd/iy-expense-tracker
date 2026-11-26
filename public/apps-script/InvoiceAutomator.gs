@@ -341,10 +341,12 @@ function iySaveMerged_(b) {
   const folder = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
   const name = base.getName().replace(/\.pdf$/i, '') + ' - with bills.pdf';
   const file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(b.data), 'application/pdf', name));
+  // Link sharing helps the webapp's preview; the emails attach the file itself, so a Workspace that blocks
+  // public links (Access denied: DriveApp) falls back to the organisation, then to the folder's own sharing.
   try {
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   } catch (e) {
-    throw new Error('The PDF with the bills was saved in Drive (' + file.getUrl() + ') but could not be shared as "Anyone with the link can view": ' + e.message);
+    try { file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); } catch (e2) { /* keeps the folder's sharing */ }
   }
   if (b.previousMerged && b.previousMerged !== b.baseId) { try { DriveApp.getFileById(b.previousMerged).setTrashed(true); } catch (e) { /* already gone */ } }
   return { url: file.getUrl(), baseUrl: 'https://drive.google.com/file/d/' + b.baseId + '/view' };

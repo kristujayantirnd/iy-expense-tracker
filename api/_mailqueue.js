@@ -55,6 +55,42 @@ export async function sendNowJob(db, cfg, id) {
   return row ? { ...job, jobId: row.id } : null;
 }
 
+// A reminder email for invoice r (client c), or { problem }. due: the script sends only if the Gmail thread holds fewer
+// reminders than that (when the number sent so far is unknown).
+function reminderJob(r, c, cfg, due) {
+  const seq = r.remindersSent != null ? r.remindersSent + 1 : null;
+  const job = { key: `reminder:${r.id}:${seq ?? '?'}`, kind: 'reminder', id: r.id, client: r.client, seq,
+    label: `Reminder ${seq ?? '(number from the Gmail thread)'} · ${r.client} · ${r.invoiceNumber || 'no invoice no.'}` };
+  if (!c) return { ...job, problem: 'Client not in the client list' };
+  const to = emails(c.emails);
+  if (!to.length) return { ...job, problem: 'The client has no email address' };
+  if (!cfg.reminderTemplate) return { ...job, problem: 'Add the reminder email template in Automator Settings' };
+  return {
+    ...job, to: to[0], cc: to.slice(1), thread: r.thread, invoiceNumber: r.invoiceNumber, invoiceDate: r.invoiceDate,
+    intervals: (cfg.reminderIntervals || []).map(Number).filter((n) => n > 0), due,
+    html: fill(cfg.reminderTemplate, {
+      'Client Name': c.name, ContactPoint: c.contact || '', 'Invoice number': r.invoiceNumber, 'Due Date': dmy(r.dueDate), InvoiceType: r.invoiceType,
+    }),
+  };
+}
+
+// "Send reminder now": the next reminder of a REMINDER invoice, claimed straight away whatever the schedule (the
+// scheduled one it stands in for is then skipped). null if one is being sent right now.
+export async function reminderNowJob(db, cfg, id) {
+  const [r] = await db`select id, client, invoice_number as "invoiceNumber", to_char(invoice_date, 'YYYY-MM-DD') as "invoiceDate", to_char(due_date, 'YYYY-MM-DD') as "dueDate",
+                              invoice_type as "invoiceType", email_thread as thread, reminders_sent as "remindersSent", status
+                       from receivable_invoices where id = ${id}`;
+  if (!r || String(r.status).toUpperCase() !== 'REMINDER') throw new Error('Only invoices already emailed to the client (Reminders) get reminders');
+  const [c] = await db`select name, emails, contact from clients where lower(trim(name)) = ${key(r.client)}`;
+  const job = reminderJob(r, c, cfg, 1e6); // unknown count: send whatever the thread holds
+  if (job.problem) throw new Error(job.problem);
+  await db`update email_log set status = 'expired' where status = 'claimed' and claimed_at < now() - make_interval(mins => ${LEASE_MIN})`;
+  const [row] = await db`insert into email_log (job_key, kind, ref_id, seq, recipients, subject, status, claimed_at, source)
+                         values (${job.key}, 'reminder', ${id}, ${job.seq}, ${[job.to, ...job.cc].join(', ')}, ${`Reminder · ${job.invoiceNumber || ''}`}, 'claimed', now(), 'app')
+                         on conflict (job_key) where status in ('claimed', 'sent') do nothing returning id`;
+  return row ? { ...job, jobId: row.id } : null;
+}
+
 // Every email due now, with what the script needs to send it. problems: due but cannot go (missing email, template…).
 export async function dueJobs(db, cfg, now = new Date()) {
   const t = istNow(now);
@@ -79,24 +115,11 @@ export async function dueJobs(db, cfg, now = new Date()) {
   for (const r of reminders) {
     const reached = intervals.filter((n) => `${addDays(r.invoiceDate, n)} ${REMINDER_TIME}` <= stamp).length; // intervals whose day has come
     const known = r.remindersSent != null;
-    const count = known ? r.remindersSent : null;
-    if (known ? count >= intervals.length || count >= reached : reached === 0) continue;
-    const seq = known ? count + 1 : null;
-    const job = { key: `reminder:${r.id}:${seq ?? '?'}`, kind: 'reminder', id: r.id, client: r.client, seq,
-      label: `Reminder ${seq ?? '(number from the Gmail thread)'} · ${r.client} · ${r.invoiceNumber || 'no invoice no.'}` };
+    if (known ? r.remindersSent >= intervals.length || r.remindersSent >= reached : reached === 0) continue;
     const c = book.get(key(r.client));
-    if (!c) { problems.push({ ...job, problem: 'Client not in the client list' }); continue; }
-    if (c.onHold) continue; // on hold: no reminders, not a problem
-    const to = emails(c.emails);
-    if (!to.length) { problems.push({ ...job, problem: 'The client has no email address' }); continue; }
-    if (!cfg.reminderTemplate) { problems.push({ ...job, problem: 'Add the reminder email template in Automator Settings' }); continue; }
-    jobs.push({
-      ...job, to: to[0], cc: to.slice(1), thread: r.thread, invoiceNumber: r.invoiceNumber, invoiceDate: r.invoiceDate,
-      intervals, due: reached, // the script sends only if the thread holds fewer than "due" reminders
-      html: fill(cfg.reminderTemplate, {
-        'Client Name': c.name, ContactPoint: c.contact || '', 'Invoice number': r.invoiceNumber, 'Due Date': dmy(r.dueDate), InvoiceType: r.invoiceType,
-      }),
-    });
+    if (c?.onHold) continue; // on hold: no reminders, not a problem
+    const job = reminderJob(r, c, cfg, reached);
+    (job.problem ? problems : jobs).push(job);
   }
   // a key already sent, or claimed by a run still within its lease, is not handed out again
   await db`update email_log set status = 'expired' where status = 'claimed' and claimed_at < now() - make_interval(mins => ${LEASE_MIN})`;

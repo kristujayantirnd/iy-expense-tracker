@@ -57,7 +57,7 @@ function busy(msg = 'Saving…') {
 async function invPost(body, done) {
   if (invPost.busy) { toast('Still working on the last change, one moment…', false); return null; }
   invPost.busy = true;
-  const finish = busy(body && ['request', 'update', 'send', 'delete', 'import'].includes(body.action) ? 'Saving… (this can take up to a minute)' : 'Saving…');
+  const finish = busy(body && ['request', 'update', 'send', 'sendNow', 'delete', 'import'].includes(body.action) ? 'Saving… (this can take up to a minute)' : 'Saving…');
   try {
     const res = await fetch('/api/client-invoices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
@@ -297,6 +297,7 @@ function renderManage() {
         <td class="text-end text-nowrap">
           <button class="btn btn-light border btn-sm" onclick="openRow(${rkey(r)})"><i class="fa-solid fa-pen"></i> Update</button>
           ${ready ? `<button class="btn btn-primary btn-sm" onclick="sendToClient(${rkey(r)})"><i class="fa-solid fa-envelope"></i> Send to client</button>` : ''}
+          ${inv.dbMode && /^(Finance Team request|Reminder)/.test(r.nextEmail?.what || '') ? `<button class="btn btn-outline-primary btn-sm" onclick="sendNow(${rkey(r)})" title="Email the ${esc(r.nextEmail.what)} now instead of at the scheduled time"><i class="fa-solid fa-paper-plane"></i> Send now</button>` : ''}
           ${r.status.toUpperCase() === 'NEW_ENTRY' ? `<button class="btn btn-outline-danger btn-sm" onclick="deleteRow(${rkey(r)})" title="Delete this new entry" aria-label="Delete invoice for ${esc(r.client)}"><i class="fa-solid fa-trash"></i></button>` : ''}
         </td></tr>`;
     }).join('') + '</tbody>';
@@ -437,6 +438,15 @@ async function sendToClient(key) {
   const c = inv.clients.find((x) => x.name.toLowerCase() === r.client.toLowerCase());
   if (!confirm(`Email invoice ${r.invoiceNumber} to ${r.client}${c ? ` (${c.emails})` : ''} with the PDF attached?`)) return;
   if (await invPost({ action: 'send', row: r.row, id: r.id, client: r.client }, 'Sent')) { loadRows(); loadData(); }
+}
+
+async function sendNow(key) {
+  const r = rowByKey(key);
+  const what = r.nextEmail.what;
+  const c = inv.clients.find((x) => x.name.toLowerCase() === r.client.toLowerCase());
+  const to = what.startsWith('Reminder') ? `${r.client}${c ? ` (${c.emails})` : ''}` : 'the Finance Team';
+  if (!confirm(`Email ${what} for ${r.client}${r.invoiceNumber ? ' · ' + r.invoiceNumber : ''} to ${to} now, instead of at the scheduled time?`)) return;
+  if (await invPost({ action: 'sendNow', id: r.id }, 'Sent')) { loadRows(); loadData(); }
 }
 
 /* ---------- Request invoice ---------- */

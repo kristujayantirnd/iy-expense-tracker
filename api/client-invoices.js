@@ -14,7 +14,7 @@
 // Update-invoice drafts (rowDraft) stay in the app (settings 'invoiceRowDrafts') until saved to the sheet.
 import { sql, requireUser, isFinanceAdmin, invoiceToken } from './_lib.js';
 import { SCRIPT_URL } from './_pdf.js';
-import { claimJobs, comparison, dueJobs, finishJob, logSent, recentLog, sendNowJob } from './_mailqueue.js';
+import { claimJobs, comparison, dueJobs, finishJob, logSent, recentLog, reminderNowJob, sendNowJob } from './_mailqueue.js';
 // Who sends the emails: sheet (the sheet's timers read the tabs), report (same, and the queue logs what it would send),
 // app (the script sends what the database says is due).
 const QUEUE_MODES = ['sheet', 'report', 'app'];
@@ -503,6 +503,24 @@ const DB_ACTIONS = {
     return { notice: 'Invoice emailed to the client. Reminders now follow the configured intervals.' };
   },
 
+  // "Send now": the Finance Team request, or the next client reminder, goes out at once instead of at its scheduled time.
+  async sendNow(db, me, body) {
+    const r = await oneRecord(db, body.id);
+    if (r.requestId && String(r.requestStatus || '').toUpperCase() !== 'SENT') {
+      const out = await pushRequest(db, r.requestId, true);
+      if (out.sent) return { notice: 'Finance Team request emailed.' };
+      throw new Bad(out.sendError || out.error || 'The Finance Team email is already on its way or was sent. Refresh the page.');
+    }
+    if (r.status.toUpperCase() !== 'REMINDER') throw new Bad('Nothing to send now: use Send to client for this invoice');
+    let job;
+    try { job = await reminderNowJob(db, await readConfig(db), r.id); } catch (e) { throw new Bad(e.message); }
+    if (!job) throw new Bad('A reminder for this invoice is being sent right now. Refresh in a few minutes.');
+    const [x] = (await script(db, { action: 'sendJobs', jobs: [job] })).results || [{ result: 'failed', error: 'No answer from the script' }];
+    await queueMailed(db, { jobId: job.jobId, ...x });
+    if (x.result !== 'sent') throw new Bad(`Reminder not sent: ${x.error || 'unexpected answer'}`);
+    return { notice: `Reminder ${x.count || job.seq || ''} emailed to the client. Later reminders follow the schedule.`.replace('  ', ' ') };
+  },
+
   // Writes every record whose sheet copy failed.
   async resync(db) {
     const ex = await db`select id from receivable_invoices where sheet_error <> ''`;
@@ -562,7 +580,12 @@ async function attachBillsDb(db, id, rebuild) {
     const { pdf, added, skipped } = await mergeBills(got.invoice, got.bills);
     if (pdf.length > MAX_EMAIL_PDF) return `, but the PDF with the bills would be ${Math.ceil(pdf.length / 1048576)} MB, over Gmail's 25 MB limit, so it is unchanged.`;
     const merged = fileId(r.withBills) && fileId(r.withBills) === fileId(r.pdfUrl) ? fileId(r.withBills) : null;
-    const saved = await script(db, { action: 'saveMerged', baseId: got.baseId, previousMerged: merged, data: pdf.toString('base64') });
+    const saved = await script(db, { action: 'saveMerged', baseId: got.baseId, previousMerged: merged, data: pdf.toString('base64') })
+      .catch((e) => { // older script: the merged PDF is saved, only its link sharing was refused (Workspace policy)
+        const url = /was saved in Drive \((https:\/\/drive\.google\.com\/[^)\s]+)\) but could not be shared/.exec(e.message || '')?.[1];
+        if (!url) throw e;
+        return { url, baseUrl: `https://drive.google.com/file/d/${got.baseId}/view` };
+      });
     await db`update receivable_invoices set pdf_url = ${saved.url}, pdf_with_bills = ${saved.url}, pdf_without_bills = ${saved.baseUrl} where id = ${id}`;
     await pushExtract(db, id);
     return `. ${added} bill(s) added to the invoice PDF from page 2${skipped ? `; ${skipped} could not be read (a note page stands in for each)` : ''}.`;
