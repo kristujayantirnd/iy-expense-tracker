@@ -87,21 +87,13 @@
         <h2 class="text-lg font-semibold text-slate-100">Invoices</h2>
         <div class="flex flex-wrap gap-2">
           <input id="invoiceSearch" type="search" oninput="invoicePage = 1; renderInvoices()" placeholder="Search no., type or employee" aria-label="Search invoices by number, type or employee name" class="inp !w-56 !py-1.5 text-xs">
-          <select id="statusFilter" onchange="invoicePage = 1; renderInvoices()" class="inp !w-auto !py-1.5 text-xs" aria-label="Filter by status">
-            <option value="">All (except cancelled)</option>
-            <option value="pending">Pending</option>
-            <option value="approved">Approved (all)</option>
-            <option value="submitted">Submitted</option>
-            <option value="paid">Payment Completed</option>
-            <option value="rejected">Rejected</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
           <button onclick="openInvoice('salary')" class="btn-primary"><i class="fa-solid fa-plus"></i>Salary Invoice</button>
           <button onclick="openInvoice('reimbursement')" class="btn-primary"><i class="fa-solid fa-plus"></i>Reimbursement Invoice</button>
           <!-- Admin only. Shown by JS; style.display because .btn-primary's inline-flex beats the "hidden" class. -->
           <button id="directBtn" onclick="openInvoice('direct')" class="btn-primary" style="display:none"><i class="fa-solid fa-plus"></i>Direct Expenses</button>
         </div>
       </div>
+      <div id="invGroups" role="tablist" aria-label="Invoice status" class="flex flex-wrap gap-1 border-b border-slate-700 pb-2"></div>
       <div class="overflow-x-auto"><table class="w-full" id="invoiceTable"></table></div>
       <div id="invoicePager" class="flex items-center justify-end gap-2 text-xs text-slate-400"></div>
     </section>
@@ -615,14 +607,24 @@
       post({ action: 'payment', id, paymentStatus }, `Marked ${PAYMENT[paymentStatus]}`);
     }
 
+    // Sub-tabs: Pending (incl. rejected, waiting to be fixed) opens first, then Approved, then Payment Completed;
+    // Cancelled appears only when there are any.
+    const INV_GROUPS = [['pending', 'Pending'], ['approved', 'Approved'], ['paid', 'Payment Completed'], ['cancelled', 'Cancelled']];
+    const groupOf = (i) => (i.status === 'approved' ? (i.paymentStatus === 'paid' ? 'paid' : 'approved') : i.status === 'cancelled' ? 'cancelled' : 'pending');
+    let invGroup = 'pending';
+    function showInvGroup(g) { invGroup = g; invoicePage = 1; renderInvoices(); }
+
     function renderInvoices() {
       if (!state) return;
       const role = state.me.role;
-      const filter = $('statusFilter').value;
       const q = $('invoiceSearch').value.trim().toLowerCase();
-      // Cancelled invoices only show when that status is picked.
-      const all = state.invoices.filter((i) => (filter ? i.status === filter || (i.status === 'approved' && i.paymentStatus === filter) : i.status !== 'cancelled')
-        && (!q || `${invNo(i)} ${i.number ?? ''} ${kindLabel(i.kind)} ${i.name}`.toLowerCase().includes(q)));
+      const found = state.invoices.filter((i) => !q || `${invNo(i)} ${i.number ?? ''} ${kindLabel(i.kind)} ${i.name}`.toLowerCase().includes(q));
+      const count = (g) => found.filter((i) => groupOf(i) === g).length;
+      const groups = INV_GROUPS.filter(([g]) => g !== 'cancelled' || count(g) || invGroup === g);
+      $('invGroups').innerHTML = groups.map(([g, label]) => `<button type="button" role="tab" aria-selected="${g === invGroup}" onclick="showInvGroup('${g}')"
+        class="px-3 py-1.5 text-sm font-medium rounded-lg whitespace-nowrap ${g === invGroup ? 'bg-blue-50 text-blue-700' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}">${label}
+        <span class="ml-1 text-xs rounded-full px-1.5 ${g === invGroup ? 'bg-white' : 'bg-slate-800'}">${count(g)}</span></button>`).join('');
+      const all = found.filter((i) => groupOf(i) === invGroup);
       const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
       invoicePage = Math.min(Math.max(1, invoicePage), pages);
       const list = all.slice((invoicePage - 1) * PAGE_SIZE, invoicePage * PAGE_SIZE);
@@ -651,7 +653,7 @@
           <td class="td">${showDate(i.date)}</td><td class="td text-right">${rs(i.total)}</td>
           <td class="td">${statusBadge(i)}${i.verifiedAt ? `<div class="text-xs text-emerald-700 mt-1" title="${esc(i.verifiedAt)}"><i class="fa-solid fa-check"></i> Verified by ${esc(i.verifiedBy || 'Finance')}</div>` : ''}${note}${driveCell(i)}</td><td class="td"><div class="flex gap-1 justify-end">${actions.join('')}</div></td></tr>`;
       }).join('');
-      $('invoiceTable').innerHTML = head + (rows || `<tr><td class="td text-slate-400" colspan="7">${q || filter ? 'No invoices match.' : 'No invoices yet.'}</td></tr>`);
+      $('invoiceTable').innerHTML = head + (rows || `<tr><td class="td text-slate-400" colspan="7">${q ? 'No invoices match.' : `No ${INV_GROUPS.find(([g]) => g === invGroup)[1].toLowerCase()} invoices.`}</td></tr>`);
     }
 
     function openInvoice(kind, inv) {
