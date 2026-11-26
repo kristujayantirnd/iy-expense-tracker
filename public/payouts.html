@@ -106,6 +106,34 @@
       <div id="invoicePager" class="flex items-center justify-end gap-2 text-xs text-slate-400"></div>
     </section>
 
+    <!-- FINANCE TEAM: approved employee invoices, read only (Salary / Reimbursement tabs share this panel) -->
+    <section id="tab-fin" class="tab-panel card p-4 space-y-3 hidden">
+      <div class="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 id="finTitle" class="text-lg font-semibold text-slate-100">Salary Invoices</h2>
+          <p class="text-xs text-slate-400">Invoices approved by the admin. PDF opens the invoice with its bills attached.</p>
+        </div>
+        <p id="finTotal" class="text-sm font-semibold text-slate-100"></p>
+      </div>
+      <div class="flex flex-wrap items-end gap-2">
+        <div>
+          <span class="lbl">Month</span>
+          <div class="flex items-center gap-1">
+            <button onclick="shiftFinMonth(-1)" class="btn !px-2" aria-label="Previous month"><i class="fa-solid fa-chevron-left"></i></button>
+            <span id="finMonth" class="min-w-[8.5rem] text-center text-sm font-semibold text-slate-100"></span>
+            <button onclick="shiftFinMonth(1)" class="btn !px-2" aria-label="Next month"><i class="fa-solid fa-chevron-right"></i></button>
+          </div>
+        </div>
+        <div><label class="lbl" for="finFrom">From</label><input id="finFrom" type="date" class="inp !py-1.5" onchange="renderFinance()"></div>
+        <div><label class="lbl" for="finTo">To</label><input id="finTo" type="date" class="inp !py-1.5" onchange="renderFinance()"></div>
+        <div><label class="lbl" for="finUser">Employee</label><select id="finUser" class="inp !py-1.5" onchange="renderFinance()"></select></div>
+        <div><label class="lbl" for="finPay">Payment</label>
+          <select id="finPay" class="inp !py-1.5" onchange="renderFinance()"><option value="">All</option><option value="approved">Approved</option><option value="submitted">Submitted</option><option value="paid">Payment Completed</option></select></div>
+        <div><label class="lbl" for="finSearch">Search</label><input id="finSearch" type="search" oninput="renderFinance()" placeholder="Invoice no. or employee" class="inp !w-56 !py-1.5 text-xs"></div>
+      </div>
+      <div class="overflow-x-auto"><table class="w-full" id="finTable"></table></div>
+    </section>
+
     <!-- PROFILE (employee) -->
     <section id="tab-profile" class="tab-panel card p-4 hidden">
       <h2 class="text-lg font-semibold text-slate-100 mb-1">My Profile</h2>
@@ -348,7 +376,7 @@
       <div><label class="lbl" for="u-name">Name</label><input id="u-name" required maxlength="100" class="inp"></div>
       <div><label class="lbl" for="u-email">Email</label><input id="u-email" type="email" required class="inp"></div>
       <div><label class="lbl" for="u-role">Role</label>
-        <select id="u-role" class="inp"><option value="employee">Employee</option><option value="management">Management</option><option value="admin">Admin</option></select>
+        <select id="u-role" class="inp"><option value="employee">Employee</option><option value="management">Management</option><option value="admin">Admin</option><option value="finance">Finance Team (outside; views approved invoices only)</option></select>
       </div>
       <label class="flex items-start gap-2 text-sm text-slate-200"><input id="u-ptAdmin" type="checkbox" class="mt-1">
         <span>Project Tracker admin<span class="block text-xs text-slate-400">Extra role: full admin rights in the Project Tracker. Every other module still follows the Role above.</span></span></label>
@@ -429,6 +457,7 @@
       admin: [['invoices', 'Invoices'], ['profile', 'My Profile'], ['register', 'Payout Register'], ['salaries', 'Employees Salary'], ['users', 'Logins & Salaries']],
       management: [['invoices', 'Invoices'], ['profile', 'My Profile'], ['register', 'Payout Register'], ['salaries', 'Employees Salary']],
       employee: [['invoices', 'My Invoices'], ['profile', 'My Profile']],
+      finance: [['finSalary', 'Salary Invoices'], ['finReimb', 'Reimbursement Invoices']],
     };
     const PROFILE_FIELDS = ['name', 'address', 'phone', 'accountNumber', 'branch', 'bank', 'ifsc', 'pan'];
     const EMPLOYER_FIELDS = ['companyName', 'accountNumber', 'bank', 'ifsc', 'micr', 'bankAddress', 'gstin', 'pan'];
@@ -515,17 +544,19 @@
         $('sheetFormula').value = `=IMPORTDATA("${location.origin}/api/payout-sheet?token=${state.sheetToken}")`;
       }
       const now = new Date();
-      $('regFrom').value = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
-      $('regTo').value = ymd(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+      $('regFrom').value = $('finFrom').value = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
+      $('regTo').value = $('finTo').value = ymd(new Date(now.getFullYear(), now.getMonth() + 1, 0));
     }
 
     function showTab(tab) {
       currentTab = tab;
-      document.querySelectorAll('.tab-panel').forEach((el) => el.classList.toggle('hidden', el.id !== 'tab-' + tab));
+      const panel = tab.startsWith('fin') ? 'fin' : tab; // both Finance Team tabs share one panel
+      document.querySelectorAll('.tab-panel').forEach((el) => el.classList.toggle('hidden', el.id !== 'tab-' + panel));
       document.querySelectorAll('.tab').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
       $('settingsBtn').classList.toggle('!text-blue-700', tab === 'employer');
       $('settingsBtn').classList.toggle('bg-blue-50', tab === 'employer');
       if (tab === 'register') loadRegister();
+      if (panel === 'fin') renderFinance();
       if (tab === 'employer') { loadStorage(); loadPtOwners(); loadReceivablesConfig(); }
     }
 
@@ -625,7 +656,7 @@
       const pickUser = state.me.role === 'admin' && editing.kind === 'salary';
       $('invUserBox').classList.toggle('hidden', !pickUser);
       if (pickUser) {
-        $('invUser').innerHTML = state.users.filter((u) => u.active || u.id === editing.userId).map((u) => `<option value="${u.id}">${esc(u.name || u.email)}${u.id === state.me.id ? ' (me)' : ''}</option>`).join('');
+        $('invUser').innerHTML = state.users.filter((u) => u.role !== 'finance' && (u.active || u.id === editing.userId)).map((u) => `<option value="${u.id}">${esc(u.name || u.email)}${u.id === state.me.id ? ' (me)' : ''}</option>`).join('');
         $('invUser').value = editing.userId;
         $('invUser').disabled = Boolean(inv);
       }
@@ -660,7 +691,7 @@
     let peopleShown = [], peopleActive = -1;
     function openPeople(all) {
       const q = all ? '' : $('invPerson').value.trim().toLowerCase();
-      peopleShown = state.users.filter((u) => u.active && (!q || `${u.name || ''} ${u.email}`.toLowerCase().includes(q)));
+      peopleShown = state.users.filter((u) => u.role !== 'finance' && u.active && (!q || `${u.name || ''} ${u.email}`.toLowerCase().includes(q)));
       peopleActive = peopleShown.length ? 0 : -1;
       renderPeople();
     }
@@ -1040,6 +1071,40 @@ function doGet(e) {
 
     // PAYOUT REGISTER
     // Month navigator: sets From/To to a whole month (relative to the month shown in From).
+    // FINANCE TEAM (read only): the server sends approved employee invoices only.
+    function shiftFinMonth(step) {
+      const f = $('finFrom').value ? new Date($('finFrom').value + 'T00:00:00') : new Date();
+      const first = new Date(f.getFullYear(), f.getMonth() + step, 1);
+      $('finFrom').value = ymd(first);
+      $('finTo').value = ymd(new Date(first.getFullYear(), first.getMonth() + 1, 0));
+      renderFinance();
+    }
+
+    function renderFinance() {
+      if (!state || !currentTab || !currentTab.startsWith('fin')) return;
+      const kind = currentTab === 'finSalary' ? 'salary' : 'reimbursement';
+      $('finTitle').innerText = kind === 'salary' ? 'Salary Invoices' : 'Reimbursement Invoices';
+      const from = $('finFrom').value, to = $('finTo').value;
+      const f = new Date(from + 'T00:00:00');
+      $('finMonth').innerText = from && from.endsWith('-01') && to === ymd(new Date(f.getFullYear(), f.getMonth() + 1, 0)) ? `${MONTHS[f.getMonth()]} ${f.getFullYear()}` : 'Custom range';
+      const mine = state.invoices.filter((i) => i.kind === kind);
+      const people = [...new Map(mine.map((i) => [i.userId, i.name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+      const pick = $('finUser').value;
+      $('finUser').innerHTML = '<option value="">All employees</option>' + people.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('');
+      $('finUser').value = people.some(([id]) => String(id) === pick) ? pick : '';
+      const user = $('finUser').value, pay = $('finPay').value, q = $('finSearch').value.trim().toLowerCase();
+      const list = mine.filter((i) => (!from || i.date >= from) && (!to || i.date <= to) && (!user || String(i.userId) === user)
+        && (!pay || (i.paymentStatus || 'approved') === pay) && (!q || `${invNo(i)} ${i.number ?? ''} ${i.name}`.toLowerCase().includes(q)));
+      $('finTotal').innerText = `${list.length} invoice${list.length === 1 ? '' : 's'} · ${rs(list.reduce((s, i) => s + i.total, 0))}`;
+      $('finTable').innerHTML = `<tr><th class="th">No.</th><th class="th">Employee</th><th class="th">Date</th><th class="th text-right">Amount</th><th class="th">Status</th><th class="th"></th></tr>`
+        + (list.map((i) => {
+          const cat = [...new Set((i.items || []).map((it) => catName(it.categoryId)).filter(Boolean))].join(', ');
+          return `<tr><td class="td font-mono">${invNo(i)}${cat ? `<div class="text-xs text-slate-400 font-sans">${esc(cat)}</div>` : ''}</td><td class="td">${esc(i.name)}</td>
+            <td class="td">${showDate(i.date)}</td><td class="td text-right">${rs(i.total)}</td><td class="td">${statusBadge(i)}</td>
+            <td class="td"><div class="flex justify-end"><button class="btn" onclick="printInvoice(${i.id})" title="Invoice with attached bills as one PDF"><i class="fa-solid fa-file-pdf"></i>PDF</button></div></td></tr>`;
+        }).join('') || `<tr><td class="td text-slate-400" colspan="6">No approved ${kind} invoices match.</td></tr>`);
+    }
+
     function shiftRegisterMonth(step) {
       const f = $('regFrom').value ? new Date($('regFrom').value + 'T00:00:00') : new Date();
       const first = new Date(f.getFullYear(), f.getMonth() + step, 1);
@@ -1060,7 +1125,7 @@ function doGet(e) {
       if (!from || !to) return;
       renderRegisterMonth();
       const pick = $('regUser'), keep = pick.value;
-      pick.innerHTML = '<option value="">All employees</option>' + state.users.map((u) => `<option value="${u.id}">${esc(u.name || u.email)}</option>`).join('');
+      pick.innerHTML = '<option value="">All employees</option>' + state.users.filter((u) => u.role !== 'finance').map((u) => `<option value="${u.id}">${esc(u.name || u.email)}</option>`).join('');
       pick.value = keep;
       const q = `?view=register&from=${from}&to=${to}${pick.value ? `&userId=${pick.value}` : ''}${$('regKind').value ? `&kind=${$('regKind').value}` : ''}`;
       try {
@@ -1208,12 +1273,12 @@ function doPost(e) {
       if (!state || state.me.role === 'employee') return;
       // current salary per person, 'i' = earlier salaries
       $('currentSalaryTable').innerHTML = `<tr><th class="th">Employee</th><th class="th">Role</th><th class="th text-right">Current salary</th></tr>`
-        + state.users.filter((u) => u.active).map((u) => `<tr><td class="td">${esc(u.name || u.email)}</td><td class="td capitalize">${u.role}</td>
+        + state.users.filter((u) => u.active && u.role !== 'finance').map((u) => `<tr><td class="td">${esc(u.name || u.email)}</td><td class="td capitalize">${u.role}</td>
           <td class="td text-right">${earlierSalaries(u.id).length ? `<button class="text-slate-400 hover:text-blue-700 mr-1" onclick="showEarlierSalaries(${u.id})" title="Earlier salaries" aria-label="Earlier salaries for ${esc(u.name || u.email)}"><i class="fa-solid fa-circle-info"></i></button>` : ''}${rs(u.salary)}${u.nextSalary != null ? `<div class="text-xs text-blue-700">${rs(u.nextSalary)} from ${showDate(u.nextFrom)}</div>` : ''}</td></tr>`).join('');
       $('historyHint').classList.toggle('hidden', state.me.role !== 'admin');
       const pick = $('historyUser');
       const keep = pick.value;
-      pick.innerHTML = '<option value="">All employees</option>' + state.users.map((u) => `<option value="${u.id}">${esc(u.name || u.email)}</option>`).join('');
+      pick.innerHTML = '<option value="">All employees</option>' + state.users.filter((u) => u.role !== 'finance').map((u) => `<option value="${u.id}">${esc(u.name || u.email)}</option>`).join('');
       pick.value = keep;
       const nameOf = (id) => { const u = state.users.find((x) => x.id === id); return u ? u.name || u.email : ''; };
       const list = state.revisions.filter((r) => !pick.value || r.userId === Number(pick.value))

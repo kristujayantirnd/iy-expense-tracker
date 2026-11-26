@@ -700,7 +700,7 @@
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) { showLogin(data.error); throw new Error('Please sign in'); }
       // Employees only have the payouts page.
-      if (res.status === 403 && data.role === 'employee') { location.href = '/payouts.html'; throw new Error('Please sign in'); }
+      if (res.status === 403 && ['employee', 'finance'].includes(data.role)) { location.href = '/payouts.html'; throw new Error('Please sign in'); }
       if (!res.ok) throw new Error(data.error || 'Something went wrong, please try again');
       return data;
     }

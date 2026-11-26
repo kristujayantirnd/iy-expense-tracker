@@ -2,7 +2,8 @@ import { sql, requireUser, hashPassword, verifyPassword, registerRows, sheetToke
 import { copyToDrive, deleteFromDrive, SCRIPT_URL } from './_pdf.js';
 import { clearInvoiceBills, driveFileId } from './_bills.js';
 
-const ROLES = ['admin', 'employee', 'management'];
+// finance: an outside Finance Team login; reads approved employee invoices only (see readState, invoice-pdf).
+const ROLES = ['admin', 'employee', 'management', 'finance'];
 const EMPLOYER_FIELDS = ['companyName', 'accountNumber', 'bank', 'ifsc', 'micr', 'bankAddress', 'gstin', 'pan'];
 const PROFILE_FIELDS = ['name', 'address', 'phone', 'accountNumber', 'branch', 'bank', 'ifsc', 'pan'];
 const SIGNATURE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
@@ -59,12 +60,13 @@ const getDrive = async (db) => {
 
 // List queries leave out signatures (large); the invoice PDF reads the full copy.
 async function readState(db, me) {
-  const all = me.role !== 'employee';
+  const finance = me.role === 'finance';
+  const all = me.role !== 'employee' && !finance;
   const [invoices, categories, users, revisions] = await db.transaction([
     db`select i.id, i.user_id as "userId", i.kind, i.number, to_char(i.invoice_date, 'YYYY-MM-DD') as date, i.items,
               i.total::float8 as total, i.status, i.note, i.payment_status as "paymentStatus", i.drive_url as "driveUrl", i.drive_error as "driveError", i.direct, u.email, case when i.direct then 'Direct Expense' else coalesce(nullif(u.name, ''), nullif(u.profile->>'name', ''), u.email) end as name
        from invoices i join users u on u.id = i.user_id
-       where ${all} or i.user_id = ${me.id}
+       where ${finance} and i.status = 'approved' and not i.direct or ${all} or i.user_id = ${me.id}
        order by i.invoice_date desc, i.id desc`,
     db`select id, name from categories order by name`,
     all
@@ -83,7 +85,7 @@ async function readState(db, me) {
               to_char(r.effective_date, 'YYYY-MM-DD') as "effectiveDate", r.note, to_char(r.created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as "recordedOn",
               coalesce(nullif(c.name, ''), c.email, '') as "recordedBy"
        from salary_revisions r left join users c on c.id = r.created_by
-       where ${me.role !== 'employee'} or r.user_id = ${me.id}
+       where ${all} or r.user_id = ${me.id}
        order by r.user_id, r.effective_date, r.id`,
   ]);
   const { signature, ...profile } = me.profile || {};
@@ -369,7 +371,7 @@ export default async function handler(req, res) {
   const db = sql();
   try {
     if (req.method === 'GET' && req.query.view === 'register') {
-      if (me.role === 'employee') return res.status(403).json({ error: 'You do not have access to this' });
+      if (!['admin', 'management'].includes(me.role)) return res.status(403).json({ error: 'You do not have access to this' });
       const from = date(req.query.from);
       const to = date(req.query.to);
       const userId = req.query.userId ? intId(req.query.userId) : null;
@@ -378,6 +380,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ rows: await registerRows(db, from, to, { userId, kind }) });
     }
     if (req.method === 'POST') {
+      if (me.role === 'finance') return res.status(403).json({ error: 'The Finance Team can only view invoices' });
       const out = await act(db, me, req.body);
       // Re-read the user so profile/salary changes show up straight away.
       Object.assign(me, (await db`select profile from users where id = ${me.id}`)[0]);

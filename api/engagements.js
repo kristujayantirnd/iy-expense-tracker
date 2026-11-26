@@ -56,7 +56,7 @@ async function readAll(db) {
               employee_ids as "employeeIds", employee_split as "employeeSplit"
        from client_plan_items order by plan_id, sort, id`,
     db`select id, name, active from clients order by lower(name)`,
-    db`select id, coalesce(nullif(name, ''), nullif(profile->>'name', ''), email) as name from users where active order by 2`,
+    db`select id, coalesce(nullif(name, ''), nullif(profile->>'name', ''), email) as name from users where active and role <> 'finance' order by 2`,
     db`select s.plan_id as "planId", s.seq, s.amount::float8 as amount, to_char(s.invoice_date, 'YYYY-MM-DD') as "invoiceDate", s.invoice_id as "invoiceId",
               s.particulars, to_char(coalesce(r.due_date, s.due_date), 'YYYY-MM-DD') as "dueDate", s.po_number as "poNumber",
               r.status, r.invoice_number as "invoiceNumber", to_char(r.invoice_date, 'YYYY-MM-DD') as "currentDate"

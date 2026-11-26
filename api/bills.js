@@ -11,6 +11,8 @@ const CLEAR_MONTHS = 3;
 export default async function handler(req, res) {
   const me = await requireUser(req, res);
   if (!me) return;
+  // The Finance Team sees bills only inside the invoice PDFs.
+  if (me.role === 'finance') return res.status(403).json({ error: 'You do not have access to this' });
   const db = sql();
   const bad = (msg) => res.status(400).json({ error: msg });
   try {

@@ -176,14 +176,16 @@ export async function buildInvoicePdf(inv, loadBill) {
 }
 
 // Loads an invoice (optionally limited to one user's own) and renders it with its bills.
-export async function renderInvoicePdf(db, id, onlyUserId = null) {
+// approvedOnly: the Finance Team sees approved employee invoices only.
+export async function renderInvoicePdf(db, id, onlyUserId = null, approvedOnly = false) {
   const [inv] = await db`select i.kind, i.number, to_char(i.invoice_date, 'YYYY-MM-DD') as date, i.items, i.total::float8 as total,
                                 i.status, i.employer, i.employee, i.direct,
                                 case when i.direct then 'Direct Expense' else coalesce(nullif(u.name, ''), u.profile->>'name', u.email) end as "userName",
                                 coalesce(nullif(a.name, ''), nullif(a.profile->>'name', ''), a.email) as "approvedBy",
                                 to_char(i.decided_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as "approvedOn"
                          from invoices i join users u on u.id = i.user_id left join users a on a.id = i.decided_by
-                         where i.id = ${id} and (${onlyUserId === null} or i.user_id = ${onlyUserId})`;
+                         where i.id = ${id} and (${onlyUserId === null} or i.user_id = ${onlyUserId})
+                           and (${!approvedOnly} or (i.status = 'approved' and not i.direct))`;
   if (!inv) return null;
   const pdf = await buildInvoicePdf(inv, async (it) => {
     if (it.bill.drive) return loadDrive(it.bill.drive);

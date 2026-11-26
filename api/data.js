@@ -59,6 +59,7 @@ async function readState(db) {
                         order by case when r.old_salary is null then date '0001-01-01' else r.effective_date end desc, r.id desc limit 1),
                        u.salary)::float8 as "baseSalary", coalesce(e.allocations, '{}') as allocations
        from users u left join employees e on e.id = 'u' || u.id
+       where u.role <> 'finance'
        order by 2`,
     db`select id, title, category_id as "categoryId", type, amount::float8 as amount, notes from expenses order by created_at, id`,
     // salary revisions, keyed like the directory ('u<userId>'), for the Executive Report's earlier-salaries button
