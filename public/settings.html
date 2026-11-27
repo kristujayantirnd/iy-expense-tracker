@@ -252,7 +252,7 @@
           <div><label class="lbl" for="rmFirst">First reminder on day</label><input id="rmFirst" type="number" min="1" max="31" class="inp" required></div>
           <div><label class="lbl" for="rmFollow">Follow-ups on days (comma-separated; a short month uses its last day)</label><input id="rmFollow" class="inp" placeholder="29, 30"></div>
         </div>
-        <p class="text-xs text-slate-400">In the emails you can use <code>{{Name}}</code> (first name), <code>{{Month}}</code>, <code>{{DueDate}}</code> (the first reminder day), <code>{{Pending}}</code> (what they still owe, one per line) and <code>{{Link}}</code> (the Invoicing page).</p>
+        <p class="text-xs text-slate-400">In the emails you can use <code>{{Name}}</code> (first name), <code>{{Month}}</code>, <code>{{DueDate}}</code> (the first reminder day), <code>{{Pending}}</code> and <code>{{Link}}</code>. On a line of its own, <code>{{Pending}}</code> becomes the purple "Pending" table and <code>{{Link}}</code> the <b>Submit your invoices</b> button. The email uses the same branded frame as the Finance Team request email.</p>
         <div class="grid lg:grid-cols-2 gap-4">
           <div class="space-y-2"><h3 class="text-sm font-semibold text-slate-100">First reminder</h3>
             <div><label class="lbl" for="rmSubject">Subject</label><input id="rmSubject" maxlength="200" class="inp" required></div>
@@ -370,7 +370,7 @@
       return data;
     }
     async function save(url, body, okMsg) {
-      try { const d = await call(url, 'POST', body); toast(d.notice && typeof d.notice === 'string' ? d.notice : okMsg, 'success'); return d; }
+      try { const d = await call(url, 'POST', body); const m = d.notice && typeof d.notice === 'string' ? d.notice : okMsg; if (m) toast(m, 'success'); return d; }
       catch (e) { if (e.message !== 'Please sign in') toast(e.message, 'error'); return null; }
     }
     function toast(msg, type = 'info', ms = 4000) {
@@ -686,16 +686,11 @@ function doGet(e) {
       if (await save('/api/people', { action: 'reminderSettings', ...reminderBody() }, 'Reminder settings saved')) loadReminders();
       $('rmSave').disabled = false;
     }
-    // Preview with the text as typed (saved or not), for the first person pending (or a sample)
-    function previewReminder(follow) {
-      const c = reminderBody();
-      const p = R.people.find((x) => x.pending.length) || { name: 'Sample Person', pending: ['Salary invoice for this month'] };
-      const month = new Date(R.month + '-01T00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
-      const v = { Name: p.name.split(' ')[0], Month: month, DueDate: `${c.firstDay} ${month}`, Pending: p.pending.map((x) => '• ' + x).join('\n'), Link: location.origin + '/payouts.html' };
-      const put = (t, html) => Object.keys(v).reduce((o, k) => o.split('{{' + k + '}}').join(html ? esc(v[k]).replace(/\n/g, '<br>') : v[k]), html ? esc(t).replace(/\n/g, '<br>') : t);
-      const subject = put(follow ? c.followSubject : c.subject, false);
-      const body = put(follow ? c.followBody : c.body, true).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>');
-      $('previewFrame').srcdoc = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;padding:12px"><p style="color:#6a7282">To: ${esc(p.email || 'their email')}<br>Subject: <b style="color:#1a1a1a">${esc(subject)}</b></p><hr>${body}</div>`;
+    // Preview with the text as typed (saved or not), as the server would send it
+    async function previewReminder(follow) {
+      const d = await save('/api/people', { action: 'previewReminder', follow, month: $('rmMonth').value, ...reminderBody() }, '');
+      if (!d?.preview) return;
+      $('previewFrame').srcdoc = `<div style="font-family:Arial,sans-serif;font-size:13px;color:#555;padding:10px 14px;border-bottom:1px solid #ddd">To: ${esc(d.preview.to)}<br>Subject: <b style="color:#111">${esc(d.preview.subject)}</b></div>` + d.preview.html;
       $('previewModal').classList.remove('hidden');
     }
     async function sendReminders(follow) {

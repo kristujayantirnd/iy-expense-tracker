@@ -738,6 +738,13 @@ async function act(db, me, b) {
       eventCache.clear(); // the calendar shows the change on the next look
       return `Changed in Google Calendar${d.guests.length > 1 ? '; the guests have been told' : ''}`;
     }
+    case 'previewReminder': { // the email as typed (saved or not), for the first person pending that month (or a sample)
+      adminOnly(me);
+      const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(b.month) ? b.month : istNow().date.slice(0, 7);
+      const cfg = { ...(await reminderCfg(db)), ...Object.fromEntries(['subject', 'body', 'followSubject', 'followBody'].map((k) => [k, String(b[k] ?? '')])), firstDay: Number(b.firstDay) || 25 };
+      const p = (await defaulters(db, month, cfg)).find((x) => x.pending.length) || { name: 'Sample Person', email: 'their email', pending: ['Salary invoice for this month'] };
+      return { preview: { to: p.email, ...reminderMail(cfg, month, p, Boolean(b.follow), b.origin) } };
+    }
     case 'reminderSettings':
       adminOnly(me);
       await saveReminderCfg(db, b, Bad);

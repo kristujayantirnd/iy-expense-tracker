@@ -12,26 +12,26 @@ export const DEFAULTS = {
   subject: 'Reminder: please submit your {{Month}} invoices by {{DueDate}}',
   body: `Hi {{Name}},
 
-This is a reminder to submit your invoices for {{Month}} on the Invincible YOU dashboard by {{DueDate}}.
+This is a gentle reminder to submit your invoices for {{Month}} on the Invincible YOU dashboard by {{DueDate}}.
 
-Still pending:
 {{Pending}}
 
-Submit them here: {{Link}}
+{{Link}}
 
 If you have submitted them in the last few minutes, please ignore this email.
 
-Thank you,
+Regards,
 Invincible YOU`,
   followSubject: 'Pending: your {{Month}} invoices',
   followBody: `Hi {{Name}},
 
-We still haven't received the following for {{Month}}:
+We still haven't received the following for {{Month}}. Please submit them today so they can be processed this month.
+
 {{Pending}}
 
-Please submit them today so they can be processed this month: {{Link}}
+{{Link}}
 
-Thank you,
+Regards,
 Invincible YOU`,
 };
 
@@ -84,14 +84,46 @@ export async function defaulters(db, month, cfg) {
   });
 }
 
-const linkify = (h) => h.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>');
-const asHtml = (template, values) => `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a">${linkify(fill(
-  String(template).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])).replace(/\n/g, '<br>'), values))}</div>`;
+// The email, in the same frame as the Finance Team request email (Settings, Receivables): logo header, text, the pending
+// items as a purple-headed table ({{Pending}} on its own line), a button to the Invoicing page ({{Link}} on its own line).
+const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PURPLE = '#6a1b9a';
+const dots = '<span style="width:12px;height:12px;border-radius:50%;background:#6a1b9a;display:inline-block;margin-right:6px"></span><span style="width:12px;height:12px;border-radius:50%;background:#999999;display:inline-block"></span>';
+const rule = '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="2" style="line-height:2px;font-size:0;background:#6a1b9a">&nbsp;</td></tr></table>';
+function pendingTable(month, items) {
+  const rows = items.map((x, i) => `<tr><td style="padding:12px 16px;${i < items.length - 1 ? 'border-bottom:1px solid #ece5f1;' : ''}font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;font-weight:bold;color:#222222">${escHtml(x)}</td></tr>`).join('');
+  return `<table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width:560px;border-collapse:collapse;background:#ffffff;border:1px solid #e2d9ea;margin:4px 0">
+  <tr><td bgcolor="${PURPLE}" style="padding:12px 16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.4;font-weight:bold;color:#ffffff;letter-spacing:0.3px">Pending for ${escHtml(month)}</td></tr>${rows}</table>`;
+}
+const button = (url) => `<table border="0" cellspacing="0" cellpadding="0" style="margin:8px 0"><tr><td bgcolor="${PURPLE}" style="border-radius:6px">
+  <a href="${escHtml(url)}" target="_blank" style="display:inline-block;padding:12px 26px;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px">Submit your invoices</a></td></tr></table>`;
+export function emailHtml(template, values, month, items) {
+  const body = String(template).split('\n').map((line) => {
+    const t = line.trim();
+    if (t === '{{Pending}}') return pendingTable(month, items);
+    if (t === '{{Link}}') return button(values.Link);
+    if (!t) return '<div style="height:12px;line-height:12px;font-size:0">&nbsp;</div>';
+    const html = fill(escHtml(line), values).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#6a1b9a">$1</a>');
+    return `<div style="font-size:14px;line-height:1.6;color:#333333">${html}</div>`;
+  }).join('\n');
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f6f6f6;font-family:Arial,Helvetica,sans-serif">
+<table width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="#f6f6f6"><tr><td align="center">
+<table width="600" border="0" cellspacing="0" cellpadding="0" style="background:#ffffff;border-radius:6px;overflow:hidden;max-width:100%">
+  <tr><td bgcolor="#ffffff" style="padding:15px"><table width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><tr>
+    <td valign="middle" style="white-space:nowrap;padding-right:8px">${dots}</td><td valign="middle" style="width:100%;padding-right:10px">${rule}</td>
+    <td valign="middle" align="right"><img src="https://invincibleyou.world/_next/image?url=%2Flogo2.png&amp;w=3840&amp;q=75" alt="Invincible YOU" width="200" style="display:block"></td></tr></table></td></tr>
+  <tr><td style="padding:30px;color:#333333;line-height:1.6">${body}</td></tr>
+  <tr><td bgcolor="#ffffff" style="padding:15px"><table width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse"><tr>
+    <td valign="middle" style="width:100%;padding-left:10px">${rule}</td><td valign="middle" style="white-space:nowrap;padding-left:8px">${dots}</td></tr></table></td></tr>
+  <tr><td bgcolor="#f0f0f0" align="center" style="padding:15px;font-size:13px;color:#555555">&copy; ${new Date().getFullYear()} Invincible YOU. All rights reserved.</td></tr>
+</table></td></tr></table></body></html>`;
+}
 export function reminderMail(cfg, month, p, follow, origin) {
   const values = { Name: p.name.split(' ')[0], Month: monthName(month), DueDate: `${ordinal(Math.min(cfg.firstDay, lastDay(month)))} ${monthName(month)}`,
-    Pending: p.pending.map((x) => `• ${x}`).join('\n'), Link: `${origin}/payouts.html` };
+    Pending: p.pending.join('; '), Link: `${origin}/payouts.html` };
   const plain = (s) => Object.keys(values).reduce((t, k) => t.split(`{{${k}}}`).join(values[k]), s);
-  return { to: [p.email], name: 'Invincible YOU', subject: plain(follow ? cfg.followSubject : cfg.subject), html: asHtml(follow ? cfg.followBody : cfg.body, values) };
+  return { to: [p.email], name: 'Invincible YOU', subject: plain(follow ? cfg.followSubject : cfg.subject), html: emailHtml(follow ? cfg.followBody : cfg.body, values, values.Month, p.pending) };
 }
 
 // Which reminder (if any) is due on an India-time date: 'first', 'follow' or ''. Days past a short month's end
