@@ -156,24 +156,7 @@
         <div class="border-t border-slate-700 pt-3 space-y-3">
           <label class="flex items-start gap-2 text-sm"><input id="bPt" type="checkbox" class="mt-1" onchange="togglePt()">
             <span>Also put this on a Project Tracker task<span class="block text-xs text-slate-400">The task's due date becomes this slot's date and the details are added to its remarks. If the date is changed later in the Project Tracker, this calendar slot moves to that date.</span></span></label>
-          <div id="ptBox" class="grid sm:grid-cols-2 gap-3" hidden>
-            <div class="space-y-1">
-              <label class="lbl !mb-0" for="ptProj">1. Project</label>
-              <input id="ptProjSearch" type="search" placeholder="Search projects" class="inp !py-1 !text-xs" oninput="renderPtProjects()" aria-label="Search projects">
-              <select id="ptProj" size="7" class="inp !p-1 !text-sm" onchange="renderPtTasks()"></select>
-              <div id="ptNewProj" class="space-y-1" hidden>
-                <input id="ptProjName" maxlength="200" placeholder="New project name *" class="inp" aria-label="New project name">
-                <input id="ptProjDesc" maxlength="200" placeholder="Description" class="inp" aria-label="New project description">
-              </div>
-            </div>
-            <div class="space-y-1">
-              <label class="lbl !mb-0" for="ptTask">2. Task</label>
-              <input id="ptTaskSearch" type="search" placeholder="Search tasks" class="inp !py-1 !text-xs" oninput="renderPtTasks()" aria-label="Search tasks">
-              <select id="ptTask" size="7" class="inp !p-1 !text-sm" onchange="ptTaskChanged()"></select>
-              <div id="ptNewTask" hidden><input id="ptTaskName" maxlength="200" placeholder="New task name *" class="inp" aria-label="New task name"></div>
-              <p id="ptDueNote" class="text-xs text-slate-400"></p>
-            </div>
-          </div>
+          <div id="ptSummary" class="ml-6 text-sm text-slate-300" hidden></div>
         </div>
         <div class="flex flex-wrap items-center gap-4 border-t border-slate-700 pt-3">
           <label class="flex items-center gap-2 text-sm"><input id="bInvite" type="checkbox" checked> Email them a calendar invitation</label>
@@ -299,6 +282,36 @@
       <div class="overflow-x-auto"><table class="w-full" id="userTable"></table></div>
     </section>
   </main>
+
+  <!-- MODAL: PROJECT TRACKER TASK FOR A BLOCKED SLOT -->
+  <div id="ptModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4">
+    <form onsubmit="ptConfirm(event)" class="card w-full max-w-3xl p-5 space-y-3 max-h-[92vh] overflow-y-auto">
+      <div class="flex justify-between items-center"><h3 class="text-lg font-semibold text-slate-100">Put this slot on a Project Tracker task</h3>
+        <button type="button" onclick="ptCancel()" aria-label="Close" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button></div>
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div class="space-y-1">
+          <label class="lbl !mb-0" for="ptProj">1. Project</label>
+          <input id="ptProjSearch" type="search" placeholder="Search projects" class="inp !py-1 !text-xs" oninput="renderPtProjects()" aria-label="Search projects">
+          <select id="ptProj" size="8" class="inp !p-1 !text-sm" onchange="renderPtTasks()"></select>
+          <div id="ptNewProj" class="space-y-1" hidden>
+            <input id="ptProjName" maxlength="200" placeholder="New project name *" class="inp" aria-label="New project name">
+            <input id="ptProjDesc" maxlength="200" placeholder="Description" class="inp" aria-label="New project description">
+          </div>
+        </div>
+        <div class="space-y-1">
+          <label class="lbl !mb-0" for="ptTask">2. Task</label>
+          <input id="ptTaskSearch" type="search" placeholder="Search tasks" class="inp !py-1 !text-xs" oninput="renderPtTasks()" aria-label="Search tasks">
+          <select id="ptTask" size="8" class="inp !p-1 !text-sm" onchange="ptTaskChanged()"></select>
+          <div id="ptNewTask" hidden><input id="ptTaskName" maxlength="200" placeholder="New task name *" class="inp" aria-label="New task name"></div>
+          <p id="ptDueNote" class="text-xs text-slate-400"></p>
+        </div>
+      </div>
+      <div><label class="lbl" for="ptRemarks">3. Remarks (added to the task's remarks)</label>
+        <textarea id="ptRemarks" rows="3" maxlength="2000" class="inp" oninput="ptRemarksEdited = true"></textarea>
+        <p class="text-[11px] text-slate-400 mt-1">Starts with the slot's details; change it here if the task should say something else.</p></div>
+      <div class="flex justify-end gap-2"><button type="button" class="btn" onclick="ptCancel()">Cancel</button><button class="btn-primary"><i class="fa-solid fa-check"></i>Use this task</button></div>
+    </form>
+  </div>
 
   <!-- MODAL: ONE DAY OF THE CALENDAR -->
   <div id="dayModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeModal('dayModal')">
@@ -717,7 +730,7 @@
       $('bCount').innerText = blockPicked.size ? `(${blockPicked.size} picked)` : '';
     }
     function pickBlock(id, on) { if (on) blockPicked.add(id); else blockPicked.delete(id); renderBlockPeople(); slotChanged(); }
-    function slotChanged() { if (!$('ptBox').hidden) ptTaskChanged(); blockClash = []; $('bOverrideWrap').classList.add('hidden'); $('bOverride').checked = false; if ($('bPreview').innerHTML) checkBusy(); }
+    function slotChanged() { ptTaskChanged(); showPtSummary(); blockClash = []; $('bOverrideWrap').classList.add('hidden'); $('bOverride').checked = false; if ($('bPreview').innerHTML) checkBusy(); }
     const blockQuery = () => `users=${[...blockPicked].join(',')}&date=${$('bDate').value}&start=${$('bStart').value}&end=${$('bEnd').value}`;
     function blockReady() {
       if (!blockPicked.size) { toast('Pick at least one person', 'error'); return false; }
@@ -771,12 +784,40 @@
     // PROJECT TRACKER task for the slot
     let ptProjects = null;
     const NEW = '__new';
+    let ptPicked = null;          // the confirmed choice (sent with the booking)
+    let ptRemarksEdited = false;
     async function togglePt() {
-      $('ptBox').hidden = !$('bPt').checked;
-      if (!$('bPt').checked || ptProjects) return;
+      if (!$('bPt').checked) { ptPicked = null; showPtSummary(); return; }
+      openPtModal();
+    }
+    async function openPtModal() {
+      if (!ptRemarksEdited) $('ptRemarks').value = $('bDetails').value;
+      $('ptModal').classList.remove('hidden');
+      if (ptProjects) return renderPtProjects();
       $('ptProj').innerHTML = '<option disabled>Loading projects…</option>';
       try { ptProjects = (await call('/api/people?ptprojects=1', 'GET')).projects; renderPtProjects(); }
       catch (e) { $('ptProj').innerHTML = `<option disabled>${esc(e.message)}</option>`; }
+    }
+    function ptCancel() {
+      $('ptModal').classList.add('hidden');
+      if (!ptPicked) $('bPt').checked = false; // nothing chosen yet: not on the Project Tracker
+    }
+    function ptConfirm(e) {
+      e.preventDefault();
+      const pick = ptChoice();
+      if (!pick) return;
+      ptPicked = pick;
+      $('ptModal').classList.add('hidden');
+      showPtSummary();
+    }
+    function showPtSummary() {
+      $('ptSummary').hidden = !ptPicked;
+      if (!ptPicked) return;
+      const project = ptPicked.newProject ? `new project "${ptPicked.newProject.name}"` : ptProjects.find((p) => p.id === ptPicked.projectId)?.name || 'project';
+      const task = ptPicked.newTask ? `new task "${ptPicked.newTask.name}"` : ptProjects.find((p) => p.id === ptPicked.projectId)?.stages.find((t) => t.id === ptPicked.stageId)?.name || 'task';
+      $('ptSummary').innerHTML = `<i class="fa-solid fa-diagram-project text-blue-700"></i> ${esc(project)} → ${esc(task)}, due ${fmt($('bDate').value)}`
+        + `${ptPicked.remarks ? ` · remarks: “${esc(ptPicked.remarks.length > 80 ? ptPicked.remarks.slice(0, 80) + '…' : ptPicked.remarks)}”` : ''}`
+        + ` <button type="button" class="text-blue-600 underline ml-1" onclick="openPtModal()">Change</button>`;
     }
     function renderPtProjects() {
       if (!ptProjects) return;
@@ -809,19 +850,18 @@
         : tid === NEW ? `The new task will be due ${fmt($('bDate').value)}, owned by the people picked.` : '';
     }
     function ptChoice() {
-      if (!$('bPt').checked) return null;
       const pid = $('ptProj').value, tid = $('ptTask').value;
       if (!pid || !tid) { toast('Pick the Project Tracker project and task, or untick it', 'error'); return false; }
       if (pid === NEW && !$('ptProjName').value.trim()) { toast('Give the new project a name', 'error'); return false; }
       if (tid === NEW && !$('ptTaskName').value.trim()) { toast('Give the new task a name', 'error'); return false; }
-      return { ...(pid === NEW ? { newProject: { name: $('ptProjName').value.trim(), description: $('ptProjDesc').value.trim() } } : { projectId: pid }),
+      return { remarks: $('ptRemarks').value.trim(), ...(pid === NEW ? { newProject: { name: $('ptProjName').value.trim(), description: $('ptProjDesc').value.trim() } } : { projectId: pid }),
         ...(tid === NEW ? { newTask: { name: $('ptTaskName').value.trim() } } : { stageId: Number(tid) }) };
     }
     async function blockSlot(e) {
       e.preventDefault();
       if (!blockReady()) return;
-      const ptPick = ptChoice();
-      if (ptPick === false) return;
+      if ($('bPt').checked && !ptPicked) { openPtModal(); return toast('Pick the Project Tracker task first, or untick it', 'error'); }
+      const ptPick = $('bPt').checked ? ptPicked : null;
       if (blockClash.length && !$('bOverride').checked) return toast('Some of them are busy then: pick another time, or tick "Block anyway"', 'error');
       $('bSave').disabled = true;
       const ok = await act({ action: 'blockSlot', users: [...blockPicked], title: $('bTitle').value, details: $('bDetails').value,
@@ -829,7 +869,7 @@
       $('bSave').disabled = false;
       if (ok) {
         $('bTitle').value = ''; $('bDetails').value = ''; $('bPreview').innerHTML = ''; $('bSlots').innerHTML = '';
-        if (ptPick) { ptProjects = null; $('ptProjName').value = $('ptProjDesc').value = $('ptTaskName').value = ''; $('bPt').checked = false; togglePt(); }
+        if (ptPick) { ptProjects = null; ptPicked = null; ptRemarksEdited = false; $('ptProjName').value = $('ptProjDesc').value = $('ptTaskName').value = $('ptRemarks').value = ''; $('bPt').checked = false; showPtSummary(); }
         slotChanged();
         Object.keys(calEvents).forEach((k) => delete calEvents[k]); // the Calendar tab reads it again
       }

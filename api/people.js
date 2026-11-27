@@ -539,7 +539,7 @@ async function act(db, me, b) {
       const s0 = at(d, start), e0 = at(d, end);
       if (e0 <= s0) throw new Bad('The end time must be after the start time');
       // The Project Tracker choice is checked before anything is booked.
-      const ptPick = b.pt ? {
+      const ptPick = b.pt ? { remarks: b.pt.remarks == null ? details : text(b.pt.remarks, 2000),
         ...(b.pt.newProject ? { newProject: { name: text(b.pt.newProject.name, 200), description: text(b.pt.newProject.description, 200) } } : { projectId: text(b.pt.projectId, 64) }),
         ...(b.pt.newTask ? { newTask: { name: text(b.pt.newTask.name, 200) } } : { stageId: Number(b.pt.stageId) }),
       } : null;
@@ -559,7 +559,7 @@ async function act(db, me, b) {
         // On a Project Tracker task: its due date becomes the slot's date, the details go into its remarks.
         try {
           const owners = (await db`select owner_id from pt_owner_links where user_id = any(${people.map((p) => p.id)})`).map((x) => x.owner_id);
-          const t = await pt(await ptPerson(db, me), 'POST', 'apply', { body: { ...ptPick, date: d, remarks: details, ownerIds: owners,
+          const t = await pt(await ptPerson(db, me), 'POST', 'apply', { body: { ...ptPick, date: d, ownerIds: owners,
             log: `Calendar slot blocked: "${title}", ${fmt(d)} ${start}–${end}, with ${people.map((p) => p.name).join(', ')}` } });
           await db`insert into calendar_task_links (event_id, stage_id, project_id, event_date, start_time, end_time, created_by)
                    values (${r.eventId}, ${t.stageId}, ${t.projectId}, ${d}, ${start}, ${end}, ${me.id})`;
