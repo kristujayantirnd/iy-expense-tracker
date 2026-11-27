@@ -50,7 +50,8 @@ function calendar_(b) {
 }
 
 // Events of the organisation calendars between from (inclusive) and to (exclusive), yyyy-MM-dd, for the People
-// calendar. A calendar shared as free/busy only gives events without titles; they show as "Busy".
+// calendar (organisation calendars, and each person's own calendar by their email address). A calendar shared as
+// free/busy only gives events without titles; they show as "Busy". Private events are flagged so the app hides them.
 function events_(b) {
   const tz = 'Asia/Kolkata';
   const day = (d) => Utilities.formatDate(d, tz, 'yyyy-MM-dd');
@@ -65,7 +66,9 @@ function events_(b) {
         const allDay = e.isAllDayEvent();
         const end = allDay ? new Date(e.getAllDayEndDate().getTime() - 864e5) : new Date(e.getEndTime().getTime() - 1);
         const d = (x) => Utilities.formatDate(x, allDay ? allDayTz : tz, 'yyyy-MM-dd');
-        return { title: e.getTitle() || 'Busy', start: d(allDay ? e.getAllDayStartDate() : e.getStartTime()), end: d(end),
+        const vis = e.getVisibility();
+        return { title: e.getTitle() || 'Busy', private: vis === CalendarApp.Visibility.PRIVATE || vis === CalendarApp.Visibility.CONFIDENTIAL,
+          start: d(allDay ? e.getAllDayStartDate() : e.getStartTime()), end: d(end),
           time: allDay ? '' : Utilities.formatDate(e.getStartTime(), tz, 'HH:mm') };
       }) };
     } catch (err) {

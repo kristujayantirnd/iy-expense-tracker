@@ -77,8 +77,8 @@ async function readState(db, me) {
   return {
     me: { id: me.id, name: me.name || me.email, email: me.email, role: me.role, extraRoles: me.extra_roles, ptLinked: ptAccess(ptLink, me.extra_roles), approver: approver(me) },
     people, leaves, holidays, checklists, kinds: KINDS, allowances: await allowances(db),
-    orgCalendars: (await orgCalendars(db)).map(({ label, color }) => ({ label, color })),
-    notify: admin ? { script: await notifyUrl(db), key: notifyToken(), calendar: await calendarCfg(db), calendars: await orgCalendars(db) } : undefined,
+    orgCalendars: (await orgCalendars(db)).map(({ label, color }) => ({ label, color })), personalCalendars: (await personalCalendars(db)).enabled,
+    notify: admin ? { script: await notifyUrl(db), key: notifyToken(), calendar: await calendarCfg(db), calendars: await orgCalendars(db), personal: await personalCalendars(db) } : undefined,
   };
 }
 
@@ -202,23 +202,38 @@ const join = (...notes) => notes.filter(Boolean).join(' ');
 const orgCalendars = async (db) => { const raw = await setting(db, 'orgCalendars'); return raw ? JSON.parse(raw) : []; };
 const EVENT_TTL = 15 * 60 * 1000;
 const eventCache = new Map();
+// Everyone's own calendar (Settings, Leave): each active login's primary Google Calendar, read by its email address.
+// titles false = every event shows as "Busy". Private and confidential events always show as "Busy".
+const personalCalendars = async (db) => { const raw = await setting(db, 'personalCalendars'); return raw ? JSON.parse(raw) : { enabled: false, titles: true }; };
 async function monthEvents(db, month) {
   const cals = await orgCalendars(db);
-  if (!cals.length) return { events: [], errors: [] };
+  const personal = await personalCalendars(db);
+  const people = personal.enabled
+    ? await db`select id, email, coalesce(nullif(name, ''), profile->>'name', email) as name from users where active and role <> 'finance' order by id` : [];
+  const list = [...cals.map((c, i) => ({ id: c.id, org: i, label: c.label })), ...people.map((p) => ({ id: p.email, person: p.id, label: p.name }))];
+  if (!list.length) return { events: [], errors: [] };
   const url = await notifyUrl(db);
   if (!url) return { events: [], errors: ['The notifications script is not set up (Settings, Email)'] };
-  const key = `${month}|${JSON.stringify(cals.map((c) => c.id))}`;
+  const key = `${month}|${personal.titles}|${JSON.stringify(list.map((c) => c.id))}`;
   const hit = eventCache.get(key);
   if (hit && Date.now() - hit.at < EVENT_TTL) return hit.data;
   const [y, m] = month.split('-').map(Number);
   const to = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10); // first day of next month
   let data;
   try {
-    const r = await notifyScript(url, { action: 'events', calendars: cals.map((c) => c.id), from: `${month}-01`, to });
-    data = {
-      events: (r.calendars || []).flatMap((c, i) => (c.events || []).map((e) => ({ cal: i, title: e.title, start: e.start, end: e.end, time: e.time || '' }))),
-      errors: (r.calendars || []).map((c, i) => (c.error ? `${cals[i].label}: ${c.error}` : '')).filter(Boolean),
-    };
+    const r = await notifyScript(url, { action: 'events', calendars: list.map((c) => c.id), from: `${month}-01`, to });
+    const unread = [];
+    const errors = [];
+    const events = (r.calendars || []).flatMap((c, i) => {
+      const src = list[i];
+      if (c.error) { if (src.person) unread.push(src.label); else errors.push(`${src.label}: ${c.error}`); return []; }
+      return (c.events || []).map((e) => ({
+        ...(src.person ? { person: src.person } : { cal: src.org }),
+        title: e.private || (src.person && !personal.titles) ? 'Busy' : e.title, start: e.start, end: e.end, time: e.time || '',
+      }));
+    });
+    if (unread.length) errors.push(`Can't read the calendar of ${unread.join(', ')}: turn on Workspace calendar sharing, or have them share it with notifications@invincibleyou.world`);
+    data = { events, errors };
   } catch (e) {
     return { events: [], errors: [e.message === 'Unknown action' ? 'Update the notifications script (Settings, Email) to show other calendars' : e.message] };
   }
@@ -371,6 +386,7 @@ async function act(db, me, b) {
       }
       await putSetting(db, 'leaveAllowances', JSON.stringify(limits));
       await putSetting(db, 'leaveCalendar', JSON.stringify({ enabled: Boolean(b.calendar?.enabled), calendarId: text(b.calendar?.calendarId, 200) }));
+      if (b.personal) await putSetting(db, 'personalCalendars', JSON.stringify({ enabled: Boolean(b.personal.enabled), titles: b.personal.titles !== false }));
       if (Array.isArray(b.calendars)) {
         if (b.calendars.length > 10) throw new Bad('Add at most 10 other calendars');
         const cals = b.calendars.map((c) => ({ id: text(c.id, 200, true), label: text(c.label, 40, true), color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#6a7282' }));

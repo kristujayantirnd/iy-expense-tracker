@@ -231,6 +231,10 @@
           <h2 class="text-lg font-semibold text-slate-100">Other calendars on the People calendar</h2>
           <p class="text-xs text-slate-400">Events of these Google Calendars show on People → Leave calendar for everyone signed in, each in its own colour with a show/hide tick. They are read from Google about every 15 minutes and never copied into the dashboard.
             Share each calendar with <b>notifications@invincibleyou.world</b> (calendar's <b>Settings and sharing</b> → Share with specific people): <b>See all event details</b> shows titles, <b>See only free/busy</b> shows "Busy". The calendar ID is under <b>Integrate calendar</b>.</p>
+          <label class="flex items-start gap-2 text-sm text-slate-200"><input id="peopleCals" type="checkbox" class="mt-1">
+            <span>Show everyone's own Google Calendar<span class="block text-xs text-slate-400">Every active login's primary calendar (read by their email address), with a person filter on the People calendar. Private events always show as "Busy".
+              For notifications@ to read them, a Google Workspace super admin opens <b>admin.google.com → Apps → Google Workspace → Calendar → Sharing settings</b> and sets <b>Internal sharing options for primary calendars</b> to <b>Share all information</b> (or each person shares their calendar with notifications@).</span></span></label>
+          <label class="flex items-center gap-2 text-sm text-slate-200 ml-6"><input id="peopleTitles" type="checkbox"> Show event titles (untick to show every event as "Busy")</label>
           <div id="calRows" class="space-y-2"></div>
           <button type="button" class="btn" onclick="addCalRow()"><i class="fa-solid fa-plus"></i>Add a calendar</button>
         </div>
@@ -565,6 +569,8 @@ function doGet(e) {
         const s = await call('/api/people');
         $('allowanceFields').innerHTML = s.kinds.map((k) => `<div><label class="lbl" for="al-${k}">${KIND_LABEL[k]}</label>
           <input id="al-${k}" type="number" min="0" max="366" step="1" placeholder="No limit" value="${s.allowances[k] ?? ''}" class="inp" data-kind="${k}"></div>`).join('');
+        $('peopleCals').checked = Boolean(s.notify.personal?.enabled);
+        $('peopleTitles').checked = s.notify.personal?.titles !== false;
         $('calRows').innerHTML = '';
         (s.notify.calendars || []).forEach(addCalRow);
         $('calOn').checked = Boolean(s.notify.calendar.enabled);
@@ -578,7 +584,8 @@ function doGet(e) {
       const calendars = [...document.querySelectorAll('#calRows > div')].map((row) => ({
         label: row.querySelector('[name=label]').value.trim(), id: row.querySelector('[name=id]').value.trim(), color: row.querySelector('[name=color]').value,
       })).filter((c) => c.label || c.id);
-      await save('/api/people', { action: 'leaveSettings', allowances, calendars, calendar: { enabled: $('calOn').checked, calendarId: $('calId').value.trim() } }, 'Leave settings saved');
+      const personal = { enabled: $('peopleCals').checked, titles: $('peopleTitles').checked };
+      await save('/api/people', { action: 'leaveSettings', allowances, calendars, personal, calendar: { enabled: $('calOn').checked, calendarId: $('calId').value.trim() } }, 'Leave settings saved');
       $('leaveSave').disabled = false;
     }
 

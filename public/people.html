@@ -239,6 +239,15 @@
     </section>
   </main>
 
+  <!-- MODAL: ONE DAY OF THE CALENDAR -->
+  <div id="dayModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeModal('dayModal')">
+    <div class="card w-full max-w-md p-5 space-y-3 max-h-[85vh] overflow-y-auto">
+      <div class="flex justify-between items-center"><h3 id="dayTitle" class="text-lg font-semibold text-slate-100"></h3>
+        <button type="button" onclick="closeModal('dayModal')" aria-label="Close" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button></div>
+      <ul id="dayList" class="space-y-1.5"></ul>
+    </div>
+  </div>
+
   <!-- MODAL: EDIT PERSON (admin) -->
   <div id="personModal" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4 hidden">
     <form onsubmit="savePerson(event)" class="card w-full max-w-lg p-5 space-y-3 max-h-[90vh] overflow-y-auto">
@@ -485,7 +494,7 @@
     try { calHidden = new Set(JSON.parse(localStorage.getItem('peopleCalHidden') || '[]')); } catch {}
     const calStyle = (color) => `background:${color}22;color:${color};border-left:3px solid ${color}`;
     function monthEvents(m) {
-      if (!S.orgCalendars.length) return [];
+      if (!S.orgCalendars.length && !S.personalCalendars) return [];
       if (calEvents[m]) return calEvents[m].events;
       calEvents[m] = { events: [] };
       call('/api/people?events=' + m, 'GET').then((d) => {
@@ -495,8 +504,16 @@
       }).catch(() => { delete calEvents[m]; });
       return [];
     }
+    const PEOPLE_CAL = '__people';
+    const PEOPLE_COLOR = '#0e7490';
+    const dayItems = {};
+    function openDay(day) {
+      $('dayTitle').innerText = new Date(day + 'T00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      $('dayList').innerHTML = (dayItems[day] || []).map((h) => `<li>${h.replace('class="chip', 'class="chip !whitespace-normal !text-xs !py-1')}</li>`).join('') || '<li class="text-sm text-slate-500">Nothing on this day.</li>';
+      openModal('dayModal');
+    }
     function toggleCal(i) {
-      const label = S.orgCalendars[i].label;
+      const label = i < 0 ? PEOPLE_CAL : S.orgCalendars[i].label;
       if (calHidden.has(label)) calHidden.delete(label); else calHidden.add(label);
       try { localStorage.setItem('peopleCalHidden', JSON.stringify([...calHidden])); } catch {}
       renderLeave();
@@ -510,7 +527,10 @@
       $('legend').innerHTML = S.kinds.map((k) => `<span class="chip k-${k}">${KIND_LABEL[k]}</span>`).join('') + '<span class="chip k-hol">Holiday</span>'
         + S.orgCalendars.map((c, i) => `<label class="inline-flex items-center gap-1 cursor-pointer" title="Show or hide ${esc(c.label)}">
             <input type="checkbox" ${calHidden.has(c.label) ? '' : 'checked'} onchange="toggleCal('${i}')" aria-label="Show ${esc(c.label)}">
-            <span class="chip" style="${calStyle(c.color)}">${esc(c.label)}</span></label>`).join('');
+            <span class="chip" style="${calStyle(c.color)}">${esc(c.label)}</span></label>`).join('')
+        + (S.personalCalendars ? `<label class="inline-flex items-center gap-1 cursor-pointer" title="Show or hide everyone's own calendar">
+            <input type="checkbox" ${calHidden.has(PEOPLE_CAL) ? '' : 'checked'} onchange="toggleCal(-1)" aria-label="Show everyone's own calendar">
+            <span class="chip" style="${calStyle(PEOPLE_COLOR)}">Everyone's calendars</span></label>` : '');
       $('monthTitle').innerText = month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
       const first = iso(month);
       const ev = monthEvents(first.slice(0, 7));
@@ -522,15 +542,22 @@
       for (let d = new Date(month); d.getMonth() === month.getMonth(); d.setDate(d.getDate() + 1)) {
         const s = iso(d);
         const off = d.getDay() === 0 || d.getDay() === 6 || hol[s];
-        const chips = leaves.filter((l) => l.start <= s && l.end >= s)
-          .map((l) => `<span class="chip k-${l.kind}" title="${esc(nameOf(l.userId))}: ${KIND_LABEL[l.kind]}">${esc(nameOf(l.userId).split(' ')[0])}</span>`).join('');
-        const other = ev.filter((e) => e.start <= s && e.end >= s && !calHidden.has(S.orgCalendars[e.cal]?.label)).map((e) => {
-          const c = S.orgCalendars[e.cal];
-          const t = `${c.label}: ${e.time && e.start === s ? e.time + ' ' : ''}${e.title}`;
-          return `<span class="chip" style="${calStyle(c.color)}" title="${esc(t)}">${e.time && e.start === s ? esc(e.time) + ' ' : ''}${esc(e.title)}</span>`;
-        }).join('');
-        cells.push(`<div class="day${off ? ' off' : ''}${s === today ? ' today' : ''}"><span class="text-[11px] font-semibold text-slate-500">${d.getDate()}</span>
-          ${hol[s] ? `<span class="chip k-hol" title="${esc(hol[s])}">${esc(hol[s])}</span>` : ''}${chips}${other}</div>`);
+        const chipList = leaves.filter((l) => l.start <= s && l.end >= s)
+          .map((l) => `<span class="chip k-${l.kind}" title="${esc(nameOf(l.userId))}: ${KIND_LABEL[l.kind]}">${esc(nameOf(l.userId).split(' ')[0])}</span>`);
+        const other = ev.filter((e) => e.start <= s && e.end >= s && (e.person
+            ? !calHidden.has(PEOPLE_CAL) && (!who || e.person === who) && S.people.some((p) => p.id === e.person)
+            : S.orgCalendars[e.cal] && !calHidden.has(S.orgCalendars[e.cal].label)))
+          .sort((a, b) => (a.time || '').localeCompare(b.time || ''))
+          .map((e) => {
+            const [label, color] = e.person ? [nameOf(e.person), PEOPLE_COLOR] : [S.orgCalendars[e.cal].label, S.orgCalendars[e.cal].color];
+            const time = e.time && e.start === s ? e.time + ' ' : '';
+            const text = e.person ? `${nameOf(e.person).split(' ')[0]} ${time}${e.title}` : `${time}${e.title}`;
+            return `<span class="chip" style="${calStyle(color)}" title="${esc(`${label}: ${time}${e.title}`)}">${esc(text)}</span>`;
+          });
+        const items = [...(hol[s] ? [`<span class="chip k-hol" title="${esc(hol[s])}">${esc(hol[s])}</span>`] : []), ...chipList, ...other];
+        dayItems[s] = items;
+        const shown = items.length > 5 ? items.slice(0, 4).join('') + `<button type="button" class="chip text-left bg-slate-800 text-slate-300" onclick="openDay('${s}')">+${items.length - 4} more</button>` : items.join('');
+        cells.push(`<div class="day${off ? ' off' : ''}${s === today ? ' today' : ''}"><button type="button" class="text-[11px] font-semibold text-slate-500 text-left hover:text-blue-700" onclick="openDay('${s}')" aria-label="Everything on ${fmt(s)}">${d.getDate()}</button>${shown}</div>`);
       }
       $('calendar').innerHTML = cells.join('');
       $('leaveBalances').innerHTML = S.kinds.filter((k) => limitOf(k) != null || usedOf(S.me.id, k)).map((k) => `<span class="chip k-${k} !inline-block !text-xs !py-1 !px-2">${KIND_LABEL[k]}: ${balance(S.me.id, k)}</span>`).join('')
