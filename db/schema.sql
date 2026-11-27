@@ -440,3 +440,18 @@ drop table if exists hr_documents;
 
 -- Calendars a person hides on the People calendar: {"hidden": [keys]} (leave, holidays, org:<label>, p:<user id>); null = show all.
 alter table users add column if not exists calendar_prefs jsonb;
+
+-- A slot blocked from People that was put on a Project Tracker task: the calendar event follows the task's due date
+-- (a date changed later in the Project Tracker moves the event; times stay).
+create table if not exists calendar_task_links (
+  id serial primary key,
+  event_id text not null,
+  stage_id int not null,
+  project_id text not null,
+  event_date date not null,
+  start_time text not null,
+  end_time text not null,
+  created_by int references users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists calendar_task_links_stage on calendar_task_links (stage_id);

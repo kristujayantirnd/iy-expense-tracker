@@ -3,6 +3,7 @@
 // GET ?docs=<user>  -> the files in that person's Google Drive documents folder (their own, or an admin)
 // GET ?events=YYYY-MM -> that month's events of the organisation calendars (Settings, Leave), via the notifications script
 // GET ?busy=1&users=1,2&date=YYYY-MM-DD -> those people's busy times that day (calendar events and approved leave)
+// GET ?ptprojects=1  -> Project Tracker projects and tasks this person may put a slot on
 // GET ?freeslot=1&users=..&date=..&start=HH:MM&end=HH:MM&dayStart=HH:MM&dayEnd=HH:MM -> the next slots of that length
 //      when all of them are free, from that date and time, on working days within the hours given
 // POST {action,...} -> change something, answers with the new state
@@ -13,6 +14,7 @@
 // The Finance Team has no access.
 import { sql, requireUser, ptAccess, notifyToken } from './_lib.js';
 import { script } from './client-invoices.js';
+import { PT_URL } from './project-tracker.js';
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const MAIL_FROM = 'notifications@invincibleyou.world';
@@ -221,6 +223,7 @@ async function monthEvents(db, month) {
   const key = `${month}|${personal.titles}|${JSON.stringify(list.map((c) => c.id))}`;
   const hit = eventCache.get(key);
   if (hit && Date.now() - hit.at < EVENT_TTL) return hit.data;
+  await syncTaskDates(db);
   const [y, m] = month.split('-').map(Number);
   const to = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10); // first day of next month
   let data;
@@ -317,6 +320,53 @@ async function freeSlots(db, q) {
     }
   }
   return { slots, errors, days: DAYS };
+}
+
+// PROJECT TRACKER: a blocked slot can be put on a task (its due date becomes the slot's date). Server to server
+// with the single sign-on key; the Project Tracker checks which projects the person may use.
+async function ptPerson(db, me) {
+  const owners = (await db`select owner_id from pt_owner_links where user_id = ${me.id}`).map((r) => r.owner_id);
+  return { name: nameOf(me), role: (me.extra_roles || []).includes('pt_admin') ? 'admin' : me.role, ownerIds: owners };
+}
+async function pt(person, method, what, { query = '', body } = {}) {
+  if (!process.env.PT_SSO_SECRET) throw new Bad('The Project Tracker link is not set up (PT_SSO_SECRET)');
+  let res;
+  try {
+    res = await fetch(`${PT_URL}/api/auth?calendar=${what}${query}`, {
+      method, headers: { 'x-sso-key': process.env.PT_SSO_SECRET, 'x-sso-person': Buffer.from(JSON.stringify(person)).toString('base64url'),
+        ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch { throw new Bad('Could not reach the Project Tracker'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Bad(`Project Tracker: ${data.error || `answered ${res.status}`}`);
+  return data;
+}
+// A task's due date changed in the Project Tracker after its slot was blocked: its date wins, so the calendar event
+// moves to it (same times). Checked when the calendar or Block a slot is opened; problems are only logged.
+async function syncTaskDates(db) {
+  try {
+    const links = await db`select id, event_id, stage_id, to_char(event_date, 'YYYY-MM-DD') as d, start_time, end_time from calendar_task_links
+                           where event_date >= current_date - 30`;
+    const url = links.length && process.env.PT_SSO_SECRET ? await notifyUrl(db) : '';
+    if (!url) return;
+    const { dues } = await pt({ name: 'Invincible YOU', role: 'admin', ownerIds: [] }, 'GET', 'dues', { query: `&ids=${[...new Set(links.map((l) => l.stage_id))].join(',')}` });
+    const due = Object.fromEntries(dues.map((x) => [x.id, x.due]));
+    for (const l of links) {
+      const d = due[l.stage_id];
+      if (!d || d === l.d) continue;
+      try {
+        await notifyScript(url, { action: 'calendar', op: 'move', calendarId: '', eventId: l.event_id,
+          start: new Date(at(d, l.start_time)).toISOString(), end: new Date(at(d, l.end_time)).toISOString() });
+        await db`update calendar_task_links set event_date = ${d} where id = ${l.id}`;
+      } catch (e) {
+        if (/event not found/.test(e.message)) await db`delete from calendar_task_links where id = ${l.id}`; // deleted in Google Calendar
+        else console.error('Task date sync:', e.message);
+      }
+    }
+    if (links.length) eventCache.clear();
+  } catch (e) {
+    console.error('Task date sync:', e.message);
+  }
 }
 
 // Personal documents: each person's own Google Drive folder, reached through the notifications@ script
@@ -488,6 +538,13 @@ async function act(db, me, b) {
       const [start, end] = [time(b.start), time(b.end)];
       const s0 = at(d, start), e0 = at(d, end);
       if (e0 <= s0) throw new Bad('The end time must be after the start time');
+      // The Project Tracker choice is checked before anything is booked.
+      const ptPick = b.pt ? {
+        ...(b.pt.newProject ? { newProject: { name: text(b.pt.newProject.name, 200), description: text(b.pt.newProject.description, 200) } } : { projectId: text(b.pt.projectId, 64) }),
+        ...(b.pt.newTask ? { newTask: { name: text(b.pt.newTask.name, 200) } } : { stageId: Number(b.pt.stageId) }),
+      } : null;
+      if (ptPick && (ptPick.newProject ? !ptPick.newProject.name : !ptPick.projectId)) throw new Bad('Pick the Project Tracker project, or name the new one');
+      if (ptPick && (ptPick.newTask ? !ptPick.newTask.name : !(Number.isInteger(ptPick.stageId) && ptPick.stageId > 0))) throw new Bad('Pick the Project Tracker task, or name the new one');
       const { people, busy } = await busyFor(db, ids, d, 1);
       const clash = overlaps(busy, s0, e0);
       const busyNames = [...new Set(clash.map((c) => people.find((p) => p.id === c.user)?.name))];
@@ -497,7 +554,21 @@ async function act(db, me, b) {
         description: `${details}${details ? '\n\n' : ''}Blocked by ${nameOf(me)} from the Invincible YOU dashboard.` }).catch((e) => { throw new Bad(e.message); });
       if (!r.eventId) throw new Bad('Google Calendar did not create the event');
       eventCache.clear(); // the calendar shows it on the next look
-      return `Blocked "${title}" on ${fmt(d)}, ${start}–${end}, for ${people.map((p) => p.name).join(', ')}.${clash.length ? ` It overlaps with ${busyNames.join(', ')}'s other plans.` : ''}`;
+      let done = `Blocked "${title}" on ${fmt(d)}, ${start}–${end}, for ${people.map((p) => p.name).join(', ')}.${clash.length ? ` It overlaps with ${busyNames.join(', ')}'s other plans.` : ''}`;
+      if (ptPick) {
+        // On a Project Tracker task: its due date becomes the slot's date, the details go into its remarks.
+        try {
+          const owners = (await db`select owner_id from pt_owner_links where user_id = any(${people.map((p) => p.id)})`).map((x) => x.owner_id);
+          const t = await pt(await ptPerson(db, me), 'POST', 'apply', { body: { ...ptPick, date: d, remarks: details, ownerIds: owners,
+            log: `Calendar slot blocked: "${title}", ${fmt(d)} ${start}–${end}, with ${people.map((p) => p.name).join(', ')}` } });
+          await db`insert into calendar_task_links (event_id, stage_id, project_id, event_date, start_time, end_time, created_by)
+                   values (${r.eventId}, ${t.stageId}, ${t.projectId}, ${d}, ${start}, ${end}, ${me.id})`;
+          done += ` Project Tracker: "${t.stageName}" in ${t.projectName} is now due ${fmt(d)}.`;
+        } catch (e) {
+          done += ` But the Project Tracker was not updated: ${e.message}`;
+        }
+      }
+      return done;
     }
     case 'deleteChecklist':
       adminOnly(me);
@@ -556,6 +627,10 @@ export default async function handler(req, res) {
       const [s0, e0] = req.query.start ? [at(d, time(req.query.start)), at(d, time(req.query.end))] : [0, 0];
       return res.status(200).json({ people: people.map((p) => ({ id: p.id, name: p.name })), errors,
         busy: busy.sort((a, b) => a.start - b.start).map((x) => ({ ...show(x), clash: x.start < e0 && x.end > s0 })) });
+    }
+    if (req.method === 'GET' && req.query.ptprojects) {
+      await syncTaskDates(db);
+      return res.status(200).json(await pt(await ptPerson(db, me), 'GET', 'projects'));
     }
     if (req.method === 'GET' && req.query.freeslot) return res.status(200).json(await freeSlots(db, req.query));
     if (req.method === 'GET' && req.query.events) {

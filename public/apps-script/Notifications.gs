@@ -42,6 +42,13 @@ function calendar_(b) {
       if (ev) ev.deleteEvent();
       return { ok: true };
     }
+    if (b.op === 'move') {
+      // A task's due date changed in the Project Tracker: same times, new date.
+      const ev = cal.getEventById(b.eventId);
+      if (!ev) return { error: 'event not found' };
+      ev.setTime(new Date(b.start), new Date(b.end));
+      return { ok: true };
+    }
     if (b.op === 'createTimed') {
       // A slot blocked from People: the chosen people are guests, so it shows in their calendars.
       const ev = cal.createEvent(b.title, new Date(b.start), new Date(b.end), { description: b.description || '', guests: b.guests || '', sendInvites: Boolean(b.sendInvites) });
