@@ -83,7 +83,7 @@ async function readState(db, me) {
        where l.end_date >= current_date - interval '13 months'
          and (l.status = 'approved' or l.user_id = ${me.id} or ${approver(me)})
        order by l.start_date`,
-    db`select to_char(day, 'YYYY-MM-DD') as day, name from holidays order by day`,
+    db`select to_char(day, 'YYYY-MM-DD') as day, name, calendar_event_id <> '' as synced from holidays order by day`,
     db`select user_id as "userId", kind, items from hr_checklists where ${staff} or user_id = ${me.id}`,
     db`select 1 from pt_owner_links where user_id = ${me.id} limit 1`,
     db`select calendar_prefs from users where id = ${me.id}`,
@@ -224,6 +224,28 @@ async function calendarRemove(db, eventId) {
   catch (e) { return `The Google Calendar event could not be removed: ${e.message}`; }
 }
 const join = (...notes) => notes.filter(Boolean).join(' ');
+
+// A company holiday on the same Google Calendar as approved leave, all-day, with everyone currently working as a
+// guest so it shows in their own calendars (no invitation emails). Re-adding replaces the old event.
+async function holidayAdd(db, day) {
+  const cfg = await calendarCfg(db);
+  const url = await notifyUrl(db);
+  if (!cfg.enabled || !url) return '';
+  const [h] = await db`select to_char(day, 'YYYY-MM-DD') as day, to_char(day + 1, 'YYYY-MM-DD') as "next", name, calendar_event_id from holidays where day = ${day}`;
+  if (!h) return '';
+  if (h.calendar_event_id) await calendarRemove(db, h.calendar_event_id);
+  const guests = (await db`select coalesce(nullif(work_email, ''), email) as email from users
+                           where active and role <> 'finance' and (exit_date is null or exit_date >= ${day})`).map((u) => u.email).join(',');
+  try {
+    const r = await notifyScript(url, { action: 'calendar', op: 'create', calendarId: cfg.calendarId, title: `Holiday: ${h.name}`,
+      start: h.day, endExclusive: h.next, guest: guests, description: 'Invincible YOU company holiday' });
+    await db`update holidays set calendar_event_id = ${r.eventId || ''} where day = ${day}`;
+    return '';
+  } catch (e) {
+    await db`update holidays set calendar_event_id = '' where day = ${day}`;
+    return `Not added to Google Calendar: ${e.message === 'Unknown action' ? 'update the notifications script (Settings, Email)' : e.message}`;
+  }
+}
 
 // Other Google Calendars shown on the People calendar to everyone signed in: [{ id, label, color }].
 // Events are read through the notifications script (each calendar shared with notifications@) and never stored;
@@ -566,11 +588,25 @@ async function act(db, me, b) {
       adminOnly(me);
       await db`insert into holidays (day, name) values (${date(b.day)}, ${text(b.name, 80, true)})
                on conflict (day) do update set name = excluded.name`;
-      return;
-    case 'deleteHoliday':
+      return holidayAdd(db, date(b.day));
+    case 'deleteHoliday': {
       adminOnly(me);
-      await db`delete from holidays where day = ${date(b.day)}`;
-      return;
+      const [h] = await db`delete from holidays where day = ${date(b.day)} returning calendar_event_id`;
+      return h ? calendarRemove(db, h.calendar_event_id) : '';
+    }
+    case 'syncHolidays': { // today's and later holidays not yet on Google Calendar
+      adminOnly(me);
+      const cfg = await calendarCfg(db);
+      if (!cfg.enabled) throw new Bad('Turn on "Put approved leave on Google Calendar" in Settings, Leave first');
+      const todo = await db`select to_char(day, 'YYYY-MM-DD') as day from holidays where calendar_event_id = '' and day >= (now() at time zone 'Asia/Kolkata')::date order by day`;
+      let added = 0;
+      for (const { day } of todo) {
+        const problem = await holidayAdd(db, day);
+        if (problem) return `${added} added, then stopped at ${fmt(day)}: ${problem}. Click again to carry on.`;
+        added++;
+      }
+      return todo.length ? `${added} holiday${added === 1 ? '' : 's'} added to Google Calendar` : 'All upcoming holidays are already on Google Calendar';
+    }
     case 'checklist': {
       adminOnly(me);
       const uid = id(b.userId);

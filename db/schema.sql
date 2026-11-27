@@ -477,3 +477,6 @@ create table if not exists invoice_reminder_log (
   sent_at timestamptz not null default now()
 );
 create unique index if not exists invoice_reminder_daily on invoice_reminder_log (user_id, day) where not manual;
+
+-- Company holidays on the leave Google Calendar (Settings, Leave), with everyone working as guests.
+alter table holidays add column if not exists calendar_event_id text not null default '';

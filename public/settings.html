@@ -222,9 +222,11 @@
         <div class="border-t border-slate-700 pt-4 space-y-2">
           <h2 class="text-lg font-semibold text-slate-100">Google Calendar</h2>
           <label class="flex items-start gap-2 text-sm text-slate-200"><input id="calOn" type="checkbox" class="mt-1">
-            <span>Put approved leave on Google Calendar<span class="block text-xs text-slate-400">Each approved leave becomes an all-day event with the employee as a guest, so it shows on the leave calendar and in their own calendar. Deleting or withdrawing the leave removes the event. Uses the notifications@ script (Email tab), updated with its latest code.</span></span></label>
+            <span>Put approved leave and company holidays on Google Calendar<span class="block text-xs text-slate-400">Each approved leave becomes an all-day event with the employee as a guest, so it shows on the leave calendar and in their own calendar. Each company holiday (People → Holidays) becomes an all-day "Holiday: …" event with everyone working as a guest (no invitation emails). Deleting the leave or holiday removes the event. Uses the notifications@ script (Email tab), updated with its latest code.</span></span></label>
           <div><label class="lbl" for="calId">Calendar ID (empty = the notifications@ account's own calendar)</label>
             <input id="calId" maxlength="200" placeholder="e.g. c_abc123…@group.calendar.google.com" class="inp">
+            <div class="flex flex-wrap items-center gap-2 mt-2"><button type="button" id="holSync" class="btn" onclick="syncHolidays()"><i class="fa-solid fa-calendar-plus"></i>Add upcoming holidays to Google Calendar</button>
+              <span id="holState" class="text-xs text-slate-400"></span></div>
             <p class="text-[11px] text-slate-400 mt-1">For a shared "IY Leave" calendar: create it in Google Calendar, share it with notifications@invincibleyou.world ("Make changes to events") and everyone who should see it, and paste its ID from the calendar's settings (Integrate calendar).</p></div>
         </div>
         <div class="border-t border-slate-700 pt-4 space-y-2">
@@ -638,7 +640,22 @@ function doGet(e) {
         (s.notify.calendars || []).forEach(addCalRow);
         $('calOn').checked = Boolean(s.notify.calendar.enabled);
         $('calId').value = s.notify.calendar.calendarId || '';
+        holidayState(s);
       } catch (e) { toast(e.message, 'error'); }
+    }
+    function holidayState(s) {
+      const today = new Date().toISOString().slice(0, 10);
+      const up = s.holidays.filter((h) => h.day >= today);
+      const left = up.filter((h) => !h.synced).length;
+      $('holState').innerText = !up.length ? 'No upcoming holidays.' : left ? `${left} of ${up.length} upcoming holidays not on Google Calendar yet.` : `All ${up.length} upcoming holidays are on Google Calendar.`;
+    }
+    async function syncHolidays() {
+      $('holSync').disabled = true;
+      $('holSync').innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>Adding… (a few seconds per holiday)';
+      const d = await save('/api/people', { action: 'syncHolidays' }, 'Done');
+      if (d) holidayState(d);
+      $('holSync').innerHTML = '<i class="fa-solid fa-calendar-plus"></i>Add upcoming holidays to Google Calendar';
+      $('holSync').disabled = false;
     }
     async function saveLeave(e) {
       e.preventDefault();
