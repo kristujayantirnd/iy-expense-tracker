@@ -226,13 +226,13 @@ async function monthEvents(db, month) {
     const errors = [];
     const events = (r.calendars || []).flatMap((c, i) => {
       const src = list[i];
-      if (c.error) { if (src.person) unread.push(src.label); else errors.push(`${src.label}: ${c.error}`); return []; }
+      if (c.error) { if (src.person) unread.push(`${src.label} (${c.error})`); else errors.push(`${src.label}: ${c.error}`); return []; }
       return (c.events || []).map((e) => ({
         ...(src.person ? { person: src.person } : { cal: src.org }),
         title: e.private || (src.person && !personal.titles) ? 'Busy' : e.title, start: e.start, end: e.end, time: e.time || '',
       }));
     });
-    if (unread.length) errors.push(`Can't read the calendar of ${unread.join(', ')}: turn on Workspace calendar sharing, or have them share it with notifications@invincibleyou.world`);
+    if (unread.length) errors.push(`Can't read the calendar of ${unread.join('; ')}. Check the notifications script is the latest version, that Workspace calendar sharing is "Share all information" (it can take up to 24 hours), or have them share it with notifications@invincibleyou.world`);
     data = { events, errors };
   } catch (e) {
     return { events: [], errors: [e.message === 'Unknown action' ? 'Update the notifications script (Settings, Email) to show other calendars' : e.message] };

@@ -60,8 +60,14 @@ function events_(b) {
   const to = Utilities.parseDate(b.to, tz, 'yyyy-MM-dd');
   return { calendars: (b.calendars || []).map(function (id) {
     try {
-      const cal = CalendarApp.getCalendarById(id);
-      if (!cal) return { error: 'not shared with ' + Session.getEffectiveUser().getEmail() };
+      // getCalendarById only finds calendars already in this account's list, so another person's calendar is
+      // added once (hidden, unselected); that only works if sharing lets this account read it.
+      let cal = CalendarApp.getCalendarById(id);
+      if (!cal) {
+        try { cal = CalendarApp.subscribeToCalendar(id, { hidden: true, selected: false }); }
+        catch (err) { return { error: 'no access (' + String(err.message || err) + ')' }; }
+      }
+      if (!cal) return { error: 'no access' };
       return { events: cal.getEvents(from, to).slice(0, 500).map(function (e) {
         const allDay = e.isAllDayEvent();
         const end = allDay ? new Date(e.getAllDayEndDate().getTime() - 864e5) : new Date(e.getEndTime().getTime() - 1);
