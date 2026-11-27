@@ -8,7 +8,7 @@
 // Employees see the directory, everyone's leave and the holidays, and manage their own leave and documents.
 // The Finance Team has no access.
 import { put, get, del } from '@vercel/blob';
-import { sql, requireUser, ptAccess } from './_lib.js';
+import { sql, requireUser, ptAccess, notifyToken } from './_lib.js';
 import { script } from './client-invoices.js';
 
 const MAX_DOC_BYTES = 2 * 1024 * 1024;
@@ -77,6 +77,7 @@ async function readState(db, me) {
   return {
     me: { id: me.id, name: me.name || me.email, email: me.email, role: me.role, extraRoles: me.extra_roles, ptLinked: ptAccess(ptLink, me.extra_roles), approver: approver(me) },
     people, leaves, holidays, checklists, documents, kinds: KINDS, plDays: PL_DAYS,
+    notify: admin ? { script: await notifyUrl(db), key: notifyToken() } : undefined,
   };
 }
 
@@ -88,9 +89,28 @@ const LABEL = { leave: 'Leave (PL)', sick: 'Sick leave', travel: 'Travel', wfe: 
 
 // Emails through the Receivables Google Sheet script (the app's mail sender). Never throws: the leave is saved
 // either way, and the answer says if the email didn't go.
+const SCRIPT_URL = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+const notifyUrl = async (db) => (await db`select value from settings where key = 'notifyScript'`)[0]?.value || '';
+
+// The notifications@ mail script (People > Email settings).
+async function notifyScript(url, payload) {
+  let res;
+  try {
+    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ key: notifyToken(), ...payload }), redirect: 'follow' });
+  } catch {
+    throw new Error('could not reach the notifications script');
+  }
+  const reply = await res.json().catch(() => ({ error: `the notifications script answered with HTTP ${res.status}; check it is deployed with access "Anyone"` }));
+  if (reply.error) throw new Error(reply.error);
+  return reply;
+}
+
+// Sent by the notifications@ script when it is set up, else by the Receivables sheet script.
 async function mail(db, job) {
   try {
-    const [r] = (await script(db, { action: 'sendJobs', jobs: [{ kind: 'mail', from: MAIL_FROM, ...job }] })).results || [];
+    const url = await notifyUrl(db);
+    const payload = { action: 'sendJobs', jobs: [{ kind: 'mail', from: MAIL_FROM, ...job }] };
+    const [r] = (url ? await notifyScript(url, payload) : await script(db, payload)).results || [];
     if (r?.result !== 'sent') return `The email was not sent: ${r?.error === 'Unknown email kind' ? 'update the Google Sheet script first (Receivables, Automator Settings)' : r?.error || 'no answer from the Google Sheet script'}`;
     return r.note ? `Email sent, but ${r.note}.` : '';
   } catch (e) {
@@ -211,6 +231,17 @@ async function act(db, me, b) {
       else throw new Bad('Unknown change');
       await db`update hr_checklists set items = ${JSON.stringify(items)}, updated_at = now() where user_id = ${uid} and kind = ${kind}`;
       return;
+    }
+    case 'notifySettings': {
+      adminOnly(me);
+      const url = text(b.url, 300);
+      if (url && !SCRIPT_URL.test(url)) throw new Bad('The script link must look like https://script.google.com/macros/s/…/exec');
+      let account = '';
+      if (url) {
+        try { account = (await notifyScript(url, { action: 'ping' })).account || ''; } catch (e) { throw new Bad(`That script did not answer: ${e.message}`); }
+      }
+      await db`insert into settings (key, value) values ('notifyScript', ${url}) on conflict (key) do update set value = excluded.value`;
+      return url ? `Connected. Leave emails now go from ${account || 'the script account'}.` : 'Disconnected. Leave emails go through the Receivables sheet script.';
     }
     case 'deleteChecklist':
       adminOnly(me);

@@ -68,6 +68,7 @@
       <div class="flex items-center gap-2">
         <nav id="moduleNav" class="hidden"></nav>
         <span id="currentUser" class="hidden sm:inline text-xs text-slate-400"></span>
+        <button id="mailBtn" onclick="openMail()" title="Email settings" aria-label="Email settings" class="hidden p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800"><i class="fa-solid fa-envelope"></i></button>
         <button onclick="openPassword()" title="Change password" aria-label="Change password" class="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800"><i class="fa-solid fa-key"></i></button>
         <button onclick="logout()" title="Sign out" aria-label="Sign out" class="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800"><i class="fa-solid fa-right-from-bracket"></i></button>
       </div>
@@ -305,6 +306,26 @@
     </div>
   </div>
 
+  <!-- EMAIL SETTINGS (admin): the notifications@ mail script -->
+  <div id="mailModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4">
+    <form onsubmit="saveMail(event)" class="card w-full max-w-2xl p-5 space-y-3 max-h-[92vh] overflow-y-auto">
+      <div class="flex justify-between items-center"><h3 class="text-lg font-semibold text-slate-100">Email settings</h3>
+        <button type="button" onclick="closeModal('mailModal')" aria-label="Close" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button></div>
+      <p class="text-sm text-slate-300">Leave emails go out from the Google account that runs this script, with the employee's name as the sender name and their address as Reply-To.</p>
+      <ol class="text-sm text-slate-300 list-decimal pl-5 space-y-1">
+        <li>Sign in to Google as <b>notifications@invincibleyou.world</b> and open <a class="text-blue-600 underline" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">a new Apps Script project</a>.</li>
+        <li>Replace its code with the script below (<b>Copy</b>), save, and run <b>authorize</b> once to allow Gmail.</li>
+        <li><b>Deploy → New deployment → Web app</b>: Execute as <b>Me</b>, Who has access <b>Anyone</b>. Copy the <b>/exec</b> link.</li>
+        <li>Paste the link below and <b>Save</b>. The dashboard checks it answers before saving.</li>
+      </ol>
+      <div><div class="flex justify-between items-end"><label class="lbl" for="mailCode">Script</label><button type="button" class="btn mb-1" onclick="copyMailCode()"><i class="fa-solid fa-copy"></i> Copy</button></div>
+        <textarea id="mailCode" rows="8" readonly class="inp font-mono !text-xs"></textarea></div>
+      <div><label class="lbl" for="mailUrl">Script link (leave empty to send through the Receivables sheet script instead)</label>
+        <input id="mailUrl" maxlength="300" placeholder="https://script.google.com/macros/s/…/exec" class="inp"></div>
+      <div class="flex justify-end gap-2"><button type="button" class="btn" onclick="closeModal('mailModal')">Cancel</button><button id="mailSave" class="btn-primary">Save</button></div>
+    </form>
+  </div>
+
   <!-- CHANGE PASSWORD -->
   <div id="passwordModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4">
     <form onsubmit="savePassword(event)" class="card w-full max-w-sm p-5 space-y-3">
@@ -416,6 +437,7 @@
 
     function render() {
       $('currentUser').innerText = S.me.email;
+      $('mailBtn').classList.toggle('hidden', !isAdmin());
       renderModules($('moduleNav'), { role: S.me.role, ptLinked: S.me.ptLinked, extraRoles: S.me.extraRoles, current: 'people' });
       const tabs = tabList();
       if (!tabs.some(([k]) => k === tab)) tab = 'team';
@@ -760,6 +782,19 @@
         salary: $('u-salary').value || 0, password: $('u-password').value, active: $('u-active').checked,
         effectiveDate: $('u-effective').value, revisionNote: $('u-revNote').value };
       if (await post({ action: 'user', user }, 'Login saved')) closeModal('userModal');
+    }
+    async function openMail() {
+      $('mailUrl').value = S.notify.script || '';
+      const code = await fetch('/apps-script/Notifications.gs').then((r) => r.text()).catch(() => '');
+      $('mailCode').value = code.replace('__KEY__', S.notify.key);
+      openModal('mailModal');
+    }
+    function copyMailCode() { navigator.clipboard.writeText($('mailCode').value).then(() => toast('Script copied', 'success')); }
+    async function saveMail(e) {
+      e.preventDefault();
+      $('mailSave').disabled = true;
+      if (await act({ action: 'notifySettings', url: $('mailUrl').value.trim() })) closeModal('mailModal');
+      $('mailSave').disabled = false;
     }
     function openPassword() { ['pw-current', 'pw-new', 'pw-confirm'].forEach((id) => ($(id).value = '')); openModal('passwordModal'); }
     async function savePassword(e) {

@@ -90,6 +90,8 @@ export const driveToken = (secret = process.env.SESSION_SECRET) => sign('drive-c
 export const receivablesToken = (secret = process.env.SESSION_SECRET) => sign('receivables', secret);
 // Key shared with the Client Invoice Automator Apps Script (both directions).
 export const invoiceToken = (secret = process.env.SESSION_SECRET) => sign('client-invoices', secret);
+// Key the notifications mail script (People: leave emails) checks before sending.
+export const notifyToken = (secret = process.env.SESSION_SECRET) => sign('notify-mail', secret);
 
 export const TDS_RATE = 0.1;
 const round2 = (n) => Math.round(n * 100) / 100;
