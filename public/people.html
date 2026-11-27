@@ -134,7 +134,7 @@
       <div id="invitePanel" class="card p-4 space-y-3" hidden>
         <div class="flex flex-wrap justify-between items-end gap-2">
           <div><h2 class="text-lg font-semibold text-slate-100">Invitations from outside</h2>
-            <p class="text-xs text-slate-400">Events in the next 60 days created by someone outside invincibleyou.world. One stays here as a notification until it is answered in Google Calendar or dismissed.</p></div>
+            <p class="text-xs text-slate-400">Events in the next 60 days created by someone outside invincibleyou.world. One stays here as a notification until it is answered (here or in Google Calendar) or dismissed.</p></div>
           <label class="text-xs text-slate-400 flex items-center gap-2"><input type="checkbox" id="inviteAll" onchange="renderInvites()"> Show answered and dismissed</label>
         </div>
         <div id="inviteList" class="space-y-2"></div>
@@ -750,10 +750,31 @@
               <div class="text-xs text-slate-400">${new Date(x.date + 'T00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}${x.allDay ? ', all day' : `, ${x.start}–${x.end}`}
                 · from ${esc(x.creator)}${x.location ? ' · ' + esc(x.location) : ''}</div>
               <div class="text-xs mt-0.5">${isAdmin() ? `<b>${esc(x.name)}</b> · ` : ''}${ANSWER[x.status] || 'Answer unknown'}${x.dismissed ? ' · dismissed' : ''}</div></div>
-            <div class="flex items-start gap-2">
-              <a class="btn" href="https://calendar.google.com/calendar/r/day/${x.date.replaceAll('-', '/')}" target="_blank" rel="noopener"><i class="fa-regular fa-calendar"></i>Answer in Google</a>
+            <div class="flex flex-wrap items-start gap-2">
+              ${invites.canAnswer && (x.user === S.me.id || isAdmin()) ? `
+                <button type="button" class="btn ${x.status === 'YES' ? '!bg-emerald-50 !text-emerald-700' : ''}" onclick="answerInvite('${esc(x.key)}', 'yes')" title="Accept${x.user === S.me.id ? '' : ' for ' + esc(x.name)}"><i class="fa-solid fa-check"></i>Accept</button>
+                <button type="button" class="btn ${x.status === 'MAYBE' ? '!bg-amber-50 !text-amber-700' : ''}" onclick="answerInvite('${esc(x.key)}', 'maybe')"><i class="fa-solid fa-question"></i>Maybe</button>
+                <button type="button" class="btn ${x.status === 'NO' ? '!bg-red-50 !text-red-700' : ''}" onclick="answerInvite('${esc(x.key)}', 'no')"><i class="fa-solid fa-xmark"></i>Decline</button>`
+              : `<a class="btn" href="https://calendar.google.com/calendar/r/day/${x.date.replaceAll('-', '/')}" target="_blank" rel="noopener"><i class="fa-regular fa-calendar"></i>Answer in Google</a>`}
               ${x.status === 'INVITED' ? `<button type="button" class="btn" onclick="dismissInvite('${esc(x.key)}', ${x.dismissed})">${x.dismissed ? 'Bring back' : 'Dismiss'}</button>` : ''}</div></div>`).join('')
         || `<p class="text-sm text-slate-500">${all ? 'No invitations from outside in the next 60 days.' : 'Nothing needs attention.'}</p>`);
+    }
+    async function answerInvite(key, response) {
+      const x = invites.invites.find((i) => i.key === key);
+      const forOther = x.user !== S.me.id;
+      let comment = '';
+      if (response === 'no' || forOther) {
+        comment = prompt(`${response === 'no' ? 'Decline' : response === 'maybe' ? 'Maybe' : 'Accept'} "${x.title}"${forOther ? ` for ${x.name}` : ''}.\nNote to the organiser (optional):`, '');
+        if (comment === null) return; // cancelled
+      }
+      try {
+        const d = await call('/api/people', 'POST', { action: 'answerInvite', key, response, comment, at: x.at, allDay: x.allDay });
+        x.status = { yes: 'YES', maybe: 'MAYBE', no: 'NO' }[response];
+        x.pending = false;
+        invites.count = invites.invites.filter((i) => i.pending).length;
+        toast(d.notice, 'success');
+        render();
+      } catch (e) { toast(e.message, 'error'); }
     }
     async function dismissInvite(key, undo) {
       try {

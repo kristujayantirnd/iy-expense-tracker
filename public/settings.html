@@ -260,6 +260,19 @@
           <input id="mailUrl" maxlength="300" placeholder="https://script.google.com/macros/s/…/exec" class="inp"></div>
         <div><button id="mailSave" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save</button></div>
       </form>
+      <div class="card p-4 space-y-3">
+        <h2 class="text-lg font-semibold text-slate-100">Answer invitations from the dashboard (Google service account)</h2>
+        <p class="text-sm text-slate-300">Lets People → Block a slot → Invitations accept, maybe or decline an invitation on the invitee's own calendar, as if they had answered it in Google Calendar (the organiser is told). People answer their own; admins can answer for anyone. It can change events in anyone's calendar in the organisation (events only, not mail or Drive), so keep the key secret.</p>
+        <p id="saState" class="text-sm"></p>
+        <ol class="text-sm text-slate-300 list-decimal pl-5 space-y-1">
+          <li>In <a class="text-blue-600 underline" href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a>, signed in with an invincibleyou.world admin account: create a project (e.g. "IY Dashboard"), then <b>APIs &amp; Services → Library → Google Calendar API → Enable</b>.</li>
+          <li><b>IAM &amp; Admin → Service accounts → Create service account</b> (e.g. "iy-calendar"; no roles needed). Open it → <b>Keys → Add key → Create new key → JSON</b>. A key file downloads; keep it safe.</li>
+          <li>In <a class="text-blue-600 underline" href="https://admin.google.com/ac/owl/domainwidedelegation" target="_blank" rel="noopener">admin.google.com → Security → Access and data control → API controls → Domain-wide delegation</a>: <b>Add new</b>, paste the service account's <b>Client ID</b> (on its details page; shown below once the key is in), and the scope <code>https://www.googleapis.com/auth/calendar.events</code>.</li>
+          <li>Put the key on the server: in Vercel → the iy-expense-tracker project → Settings → Environment Variables, add <code>GOOGLE_SA_KEY</code> (Production) with the key file's whole content, then redeploy. (Or tell Claude where the file is and it adds it for you.)</li>
+          <li>Click <b>Test</b>. Google can take a few minutes to apply a new delegation.</li>
+        </ol>
+        <div><button type="button" id="saTest" class="btn" onclick="testGoogle()"><i class="fa-solid fa-plug-circle-check"></i>Test</button></div>
+      </div>
     </section>
   </main>
 
@@ -590,9 +603,17 @@ function doGet(e) {
     }
 
     // EMAIL (People's leave emails)
+    async function testGoogle() {
+      $('saTest').disabled = true;
+      await save('/api/people', { action: 'googleTest' }, 'Working');
+      $('saTest').disabled = false;
+    }
     async function loadMail() {
       try {
         const s = await call('/api/people');
+        const g = s.notify.google;
+        $('saState').innerHTML = g ? `<i class="fa-solid fa-key text-emerald-700"></i> Key in place: <b>${esc(g.email)}</b>, Client ID <code>${esc(g.clientId)}</code> <button type="button" class="text-blue-600 underline" onclick="navigator.clipboard.writeText('${esc(g.clientId)}').then(() => toast('Client ID copied', 'success'))">copy</button>`
+          : '<i class="fa-solid fa-circle-exclamation text-amber-400"></i> Not set up yet: the Invitations tab shows "Answer in Google" until it is.';
         $('mailUrl').value = s.notify.script || '';
         const code = await fetch('/apps-script/Notifications.gs').then((r) => r.text()).catch(() => '');
         $('mailCode').value = code.replace('__KEY__', s.notify.key);

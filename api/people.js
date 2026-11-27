@@ -17,6 +17,7 @@
 import { sql, requireUser, ptAccess, notifyToken } from './_lib.js';
 import { script } from './client-invoices.js';
 import { PT_URL } from './project-tracker.js';
+import { saInfo, answerInvitation, testAccess } from './_google.js';
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const MAIL_FROM = 'notifications@invincibleyou.world';
@@ -86,7 +87,7 @@ async function readState(db, me) {
     me: { id: me.id, name: me.name || me.email, email: me.email, role: me.role, extraRoles: me.extra_roles, ptLinked: ptAccess(ptLink, me.extra_roles), approver: approver(me), calendarPrefs: prefs?.calendar_prefs ?? null },
     people, leaves, holidays, checklists, kinds: KINDS, allowances: await allowances(db),
     orgCalendars: (await orgCalendars(db)).map(({ label, color }) => ({ label, color })), personalCalendars: (await personalCalendars(db)).enabled,
-    notify: admin ? { script: await notifyUrl(db), key: notifyToken(), calendar: await calendarCfg(db), calendars: await orgCalendars(db), personal: await personalCalendars(db) } : undefined,
+    notify: admin ? { script: await notifyUrl(db), key: notifyToken(), calendar: await calendarCfg(db), calendars: await orgCalendars(db), personal: await personalCalendars(db), google: saInfo() } : undefined,
   };
 }
 
@@ -361,12 +362,13 @@ async function invitesFor(db, me) {
       const pending = e.status === 'INVITED' && !dismissed.has(k);
       invites.push({ key: k, user: p.id, name: p.name, title: own || (personal.titles && !e.private) ? e.title : 'Invitation', creator: e.creator,
         location: own ? e.location : '', status: e.status, dismissed: dismissed.has(k), pending,
-        allDay: e.allDay, date: e.allDay ? e.start : istDate(Date.parse(e.start)),
+        allDay: e.allDay, at: e.start, date: e.allDay ? e.start : istDate(Date.parse(e.start)),
         start: e.allDay ? '' : istTime(Date.parse(e.start)), end: e.allDay ? '' : istTime(Date.parse(e.end)) });
     }
   });
   invites.sort((a, b) => b.pending - a.pending || `${a.date} ${a.start}`.localeCompare(`${b.date} ${b.start}`));
-  return { invites, count: invites.filter((x) => x.pending).length, errors: unread.length ? [`Can't read the calendar of ${unread.join(', ')}`] : [] };
+  // Answering from here: your own invitations, or anyone's for an admin (needs the service account, Settings, Email).
+  return { invites, count: invites.filter((x) => x.pending).length, canAnswer: Boolean(saInfo()), errors: unread.length ? [`Can't read the calendar of ${unread.join(', ')}`] : [] };
 }
 
 // PROJECT TRACKER: a blocked slot can be put on a task (its due date becomes the slot's date). Server to server
@@ -617,6 +619,28 @@ async function act(db, me, b) {
       }
       return done;
     }
+    case 'answerInvite': {
+      // Accept / Maybe / Decline on the invitee's own calendar, as them. Admins may answer for anyone.
+      const k = text(b.key, 300, true);
+      const [uidText, ...rest] = k.split(':');
+      const uid = id(uidText);
+      if (uid !== me.id && me.role !== 'admin') throw new Bad('You can only answer your own invitations');
+      const [who] = await db`select email, coalesce(nullif(name, ''), profile->>'name', email) as name from users where id = ${uid} and active`;
+      if (!who) throw new Bad('That person was not found');
+      const response = { yes: 'accepted', maybe: 'tentative', no: 'declined' }[b.response];
+      try {
+        await answerInvitation(who.email, rest.join(':'), text(b.at, 40), Boolean(b.allDay), response, text(b.comment, 500));
+      } catch (e) { throw new Bad(e.message); }
+      inviteCache.clear();
+      const said = { accepted: 'Accepted', tentative: 'Answered maybe', declined: 'Declined' }[response];
+      return `${said}${uid === me.id ? '' : ` for ${who.name}`}. The organiser has been told.`;
+    }
+    case 'googleTest': {
+      adminOnly(me);
+      if (!saInfo()) throw new Bad('GOOGLE_SA_KEY is not set yet');
+      try { await testAccess(me.email); } catch (e) { throw new Bad(e.message); }
+      return `Working: the dashboard can answer invitations in ${me.email}'s calendar, and so in everyone's.`;
+    }
     case 'dismissInvite': {
       const k = text(b.key, 300, true);
       if (b.undo) await db`delete from invite_dismissals where user_id = ${me.id} and event_key = ${k}`;
@@ -693,7 +717,7 @@ export default async function handler(req, res) {
     }
     if (req.method === 'GET') return res.status(200).json(await readState(db, me));
     if (req.method === 'POST') {
-      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'calendarPrefs', 'blockSlot', 'dismissInvite', 'docsFolder', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
+      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'calendarPrefs', 'blockSlot', 'answerInvite', 'dismissInvite', 'docsFolder', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
         return res.status(403).json({ error: 'Only an admin can do this' });
       }
       const origin = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
