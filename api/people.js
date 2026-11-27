@@ -111,7 +111,7 @@ async function mail(db, job) {
     const url = await notifyUrl(db);
     const payload = { action: 'sendJobs', jobs: [{ kind: 'mail', from: MAIL_FROM, ...job }] };
     const [r] = (url ? await notifyScript(url, payload) : await script(db, payload)).results || [];
-    if (r?.result !== 'sent') return `The email was not sent: ${r?.error === 'Unknown email kind' ? 'update the Google Sheet script first (Receivables, Automator Settings)' : r?.error || 'no answer from the Google Sheet script'}`;
+    if (r?.result !== 'sent') return `The email was not sent: ${r?.error === 'Unknown email kind' ? 'update the Google Sheet script first (Settings, Receivables)' : r?.error || 'no answer from the Google Sheet script'}`;
     return r.note ? `Email sent, but ${r.note}.` : '';
   } catch (e) {
     return `The email was not sent: ${e.message}`;

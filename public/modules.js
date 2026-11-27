@@ -1,6 +1,6 @@
 // Module launcher: a collapsible sidebar on the left of every page, with only the modules this person may open.
 // Collapsed it shows the icons (name on hover); expanded, icons and names. The choice is remembered in this browser.
-// renderModules(navElement, { role, ptLinked, extraRoles, current: 'tracker' | 'priorities' | 'people' | 'payouts' | 'projects' | 'receivables' | 'revenue' })
+// renderModules(navElement, { role, ptLinked, extraRoles, current: 'tracker' | 'priorities' | 'people' | 'payouts' | 'projects' | 'receivables' | 'revenue' | 'settings' })
 // navElement is the page header's old launcher slot; it is left empty.
 function renderModules(el, { role, ptLinked, extraRoles = [], current }) {
   const staff = role === 'admin' || role === 'management';
@@ -13,6 +13,7 @@ function renderModules(el, { role, ptLinked, extraRoles = [], current }) {
     { key: 'projects', label: 'Project Tracker', href: '/projects.html', icon: 'fa-diagram-project', show: staff || ptLinked },
     { key: 'receivables', label: 'Receivables', href: '/receivables.html', icon: 'fa-hand-holding-dollar', show: staff || extraRoles.includes('finance_admin') },
     { key: 'revenue', label: 'Revenue Planner', href: '/revenue.html', icon: 'fa-chart-line', show: staff || extraRoles.includes('finance_admin') },
+    { key: 'settings', label: 'Settings', href: '/settings.html', icon: 'fa-gear', show: role === 'admin' || extraRoles.includes('finance_admin') },
   ].filter((m) => m.show);
   if (el) { el.innerHTML = ''; el.style.display = 'none'; }
   document.getElementById('iySide')?.remove();

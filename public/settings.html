@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-950 text-slate-100">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Invincible YOU · Settings</title>
+  <link rel="icon" href="/iy-lockup.png">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Literata:wght@500;600;700&family=Source+Sans+3:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    // Same Invincible YOU theme as the other pages (slate scale flipped light, blue = IY purple).
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['"Source Sans 3"', 'Arial', 'sans-serif'], serif: ['Literata', 'Georgia', 'serif'] },
+          colors: {
+            slate: { 100: '#1a1a1a', 200: '#1a1a1a', 300: '#364153', 400: '#484848', 500: '#6a7282', 600: '#8a8a8a', 700: '#e5e7eb', 800: '#f3f4f6', 900: '#ffffff', 950: '#fafafa' },
+            blue: { 50: '#f8eefb', 100: '#f0dcf6', 200: '#e0b8ec', 300: '#680087', 400: '#680087', 500: '#7a1a9a', 600: '#680087', 700: '#550070', 800: '#440158', 900: '#190021', 950: '#10001a' },
+            indigo: { 500: '#7a1a9a', 600: '#680087' },
+            // darker accents for readability on white (same as the Expense Dashboard)
+            emerald: { 300: '#047857', 400: '#047857' },
+            amber: { 300: '#b45309', 400: '#b45309' },
+            red: { 300: '#cc0000', 400: '#cc0000' },
+          }
+        }
+      }
+    }
+  </script>
+  <script src="/modules.js"></script>
+  <style>h1, h2, h3 { font-family: Literata, Georgia, serif; }</style>
+  <style type="text/tailwindcss">
+    .card { @apply bg-white border border-slate-700 rounded-2xl shadow-sm; }
+    .inp { @apply w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500 disabled:opacity-60; }
+    .lbl { @apply block text-xs font-medium text-slate-300 mb-1; }
+    .btn { @apply px-3 py-2 rounded-lg text-xs font-semibold border border-slate-700 bg-white hover:bg-slate-800 text-slate-200 transition inline-flex items-center gap-1.5; }
+    .btn-primary { @apply px-3 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white transition inline-flex items-center gap-1.5 disabled:opacity-60; }
+    .th { @apply px-3 py-2 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap; }
+    .td { @apply px-3 py-2 text-sm border-t border-slate-700 align-top; }
+    .tab { @apply px-3 py-2 text-sm font-medium rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 whitespace-nowrap; }
+  </style>
+  <style>
+    .th.text-right { text-align: right; }
+    .tab[aria-selected="true"] { background: #f8eefb; color: #550070; }
+    .chip { display: block; border-radius: 6px; padding: 1px 6px; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .k-leave { background: #f0dcf6; color: #550070; } .k-sick { background: #fee2e2; color: #991b1b; } .k-travel { background: #dbeafe; color: #1e40af; }
+    .k-wfe { background: #d1fae5; color: #065f46; } .k-unavailable { background: #e5e7eb; color: #364153; } .k-hol { background: #fef3c7; color: #92400e; }
+    .s-pending { background: #fef3c7; color: #92400e; } .s-approved { background: #d1fae5; color: #065f46; } .s-rejected { background: #fee2e2; color: #991b1b; }
+    .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+    .day { min-height: 84px; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 4px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .day.off { background: #f3f4f6; } .day.today { border-color: #680087; box-shadow: inset 0 0 0 1px #680087; }
+    @media (max-width: 640px) { .day { min-height: 56px; } .chip { font-size: 9px; padding: 0 3px; } }
+  </style>
+</head>
+<!-- Settings module: configuration from every module, one sub-tab each. Admin sees all; a Finance Admin sees Receivables.
+     Each tab saves through the API it always used (/api/payouts, /api/receivables, /api/client-invoices, /api/project-tracker, /api/people). -->
+<body class="min-h-full font-sans antialiased text-slate-200 bg-slate-950">
+  <header class="border-b border-slate-700 bg-white/90 sticky top-0 z-30 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between h-16 gap-3">
+      <div class="flex items-center gap-4 min-w-0">
+        <img src="/iy-lockup.png" alt="Invincible YOU" class="h-7 sm:h-9 w-auto">
+        <div class="hidden md:block border-l border-slate-700 pl-4 min-w-0">
+          <h1 class="text-base font-semibold tracking-tight text-slate-100 truncate">Settings</h1>
+          <p class="text-xs text-slate-400 truncate">Company, invoicing, receivables, Project Tracker and email</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <nav id="moduleNav" class="hidden"></nav>
+        <span id="currentUser" class="hidden sm:inline text-xs text-slate-400"></span>
+        <button onclick="logout()" title="Sign out" aria-label="Sign out" class="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800"><i class="fa-solid fa-right-from-bracket"></i></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
+    <nav id="tabs" role="tablist" class="flex gap-1 overflow-x-auto"></nav>
+
+    <!-- COMPANY -->
+    <section id="s-company" class="space-y-4" hidden>
+      <div class="card p-4">
+        <h2 class="text-lg font-semibold text-slate-100 mb-1">Employer Details</h2>
+        <p class="text-xs text-slate-400 mb-4">Printed on every employee invoice as the billed party.</p>
+        <form onsubmit="saveEmployer(event)" class="grid sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2"><label class="lbl" for="e-companyName">Company name</label><input id="e-companyName" class="inp" maxlength="300"></div>
+          <div><label class="lbl" for="e-gstin">GSTIN</label><input id="e-gstin" class="inp uppercase" maxlength="300"></div>
+          <div><label class="lbl" for="e-pan">PAN</label><input id="e-pan" class="inp uppercase" maxlength="300"></div>
+          <div><label class="lbl" for="e-accountNumber">Account number</label><input id="e-accountNumber" class="inp" maxlength="300"></div>
+          <div><label class="lbl" for="e-bank">Bank</label><input id="e-bank" class="inp" maxlength="300"></div>
+          <div><label class="lbl" for="e-ifsc">IFSC</label><input id="e-ifsc" class="inp uppercase" maxlength="300"></div>
+          <div><label class="lbl" for="e-micr">MICR code</label><input id="e-micr" class="inp" maxlength="300"></div>
+          <div class="sm:col-span-2"><label class="lbl" for="e-bankAddress">Bank address</label><textarea id="e-bankAddress" rows="2" class="inp" maxlength="300"></textarea></div>
+          <div class="sm:col-span-2"><button class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save employer details</button></div>
+        </form>
+      </div>
+    </section>
+
+    <!-- INVOICING -->
+    <section id="s-invoicing" class="space-y-4" hidden>
+      <div class="card p-4 space-y-3">
+        <h2 class="text-lg font-semibold text-slate-100">Google Drive Copy of Approved Invoices</h2>
+        <p class="text-xs text-slate-400">On approval, each invoice PDF (with its bills) is saved into this folder, named like <code>RMB-0001 - Name - 2026-11-04.pdf</code>.</p>
+        <form onsubmit="saveDrive(event)" class="grid gap-3">
+          <div><label class="lbl" for="d-folder">Drive folder link</label><input id="d-folder" class="inp" placeholder="https://drive.google.com/drive/folders/…"></div>
+          <div><label class="lbl" for="d-script">Apps Script web app link (from step 4 below)</label><input id="d-script" class="inp" placeholder="https://script.google.com/macros/s/…/exec"></div>
+          <div><button class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save Drive settings</button></div>
+        </form>
+        <details class="text-xs text-slate-300">
+          <summary class="cursor-pointer font-semibold">One-time setup (about 5 minutes)</summary>
+          <ol class="list-decimal ml-5 mt-2 space-y-1">
+            <li>Signed in to the Google account that owns the folder, open <a class="underline" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com → New project</a>.</li>
+            <li>Delete what's there and paste the code below (it contains this app's secret key; keep it private).</li>
+            <li>Click <b>Deploy → New deployment</b>, type <b>Web app</b>, Execute as <b>Me</b>, Who has access <b>Anyone</b>. Click Deploy and allow access when Google asks.</li>
+            <li>Copy the <b>Web app URL</b> (ends in <code>/exec</code>) into the field above, paste the folder link, and save.</li>
+          </ol>
+          <p class="mt-2"><b>Already set up?</b> To update the script: paste the new code over the old, save, then <b>Deploy → Manage deployments</b> → pencil icon → Version <b>New version</b> → Deploy. The web app link stays the same.</p>
+          <div class="flex gap-2 mt-2 items-start">
+            <textarea id="driveScriptCode" readonly rows="9" class="inp font-mono !text-[11px]" aria-label="Apps Script code"></textarea>
+            <button type="button" onclick="copyText('driveScriptCode')" class="btn"><i class="fa-solid fa-copy"></i>Copy</button>
+          </div>
+        </details>
+      </div>
+      <div class="card p-4 space-y-2">
+        <h2 class="text-lg font-semibold text-slate-100">Bill Storage</h2>
+        <p class="text-xs text-slate-400">Uploaded bill PDFs use Vercel Blob storage (free plan: 1 GB). Google Drive bills are not counted.</p>
+        <p id="storageInfo" class="text-sm text-slate-200">…</p>
+        <button id="clearBillsBtn" onclick="clearOldBills()" class="px-3 py-2 rounded-lg text-xs font-semibold bg-[#cc0000] hover:bg-[#a30000] text-white disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"><i class="fa-solid fa-trash"></i>Delete uploaded bills older than 3 months</button>
+      </div>
+      <div class="card p-4 space-y-2">
+        <h2 class="text-lg font-semibold text-slate-100">Payout Register in Google Sheets</h2>
+        <p class="text-xs text-slate-400">Paste this formula into cell A1 of a sheet. It lists every month's payout register and Google refreshes it about every hour. Add <code>&amp;month=2026-11</code> inside the link for one month only. Anyone with this link can read the payouts, so share the sheet carefully.</p>
+        <div class="flex gap-2">
+          <input id="sheetFormula" readonly class="inp font-mono text-xs" aria-label="Google Sheets formula">
+          <button onclick="copyText('sheetFormula')" class="btn"><i class="fa-solid fa-copy"></i>Copy</button>
+        </div>
+      </div>
+      <div class="card p-4 space-y-3">
+        <h2 class="text-lg font-semibold text-slate-100">Cancel an Approved Invoice</h2>
+        <p class="text-xs text-slate-400">For worst cases only. A cancelled invoice is removed from the payout register and can't be edited or approved again. Its number is not reused. Its uploaded bill PDFs are deleted from storage, and its Google Drive copy is moved to Drive's trash. A cancelled salary month can be invoiced again.</p>
+        <form onsubmit="cancelInvoice(event)" class="grid gap-3">
+          <div><label class="lbl" for="cancelPick">Approved invoice</label><select id="cancelPick" required class="inp"></select></div>
+          <div><label class="lbl" for="cancelReason">Reason (shown on the invoice)</label><textarea id="cancelReason" required rows="2" maxlength="480" class="inp"></textarea></div>
+          <div><button class="px-3 py-2 rounded-lg text-xs font-semibold bg-[#cc0000] hover:bg-[#a30000] text-white inline-flex items-center gap-1.5"><i class="fa-solid fa-ban"></i>Cancel invoice</button></div>
+        </form>
+      </div>
+    </section>
+
+    <!-- RECEIVABLES: Client Invoice Automator -->
+    <section id="s-receivables" class="space-y-4" hidden>
+      <form class="card p-4 space-y-3" onsubmit="saveConfig(event)">
+        <h2 class="text-lg font-semibold text-slate-100">Client Invoice Automator: emails and schedule</h2>
+        <div class="grid sm:grid-cols-4 gap-3">
+          <div class="sm:col-span-2"><label class="lbl" for="cfgFinance">Finance Team emails (first one is "To", the rest are copied)</label><textarea id="cfgFinance" class="inp" rows="2"></textarea></div>
+          <div><label class="lbl" for="cfgDays">Request email: days before invoice date</label><input id="cfgDays" type="number" min="0" max="60" class="inp" required></div>
+          <div><label class="lbl" for="cfgTime">Request email: time</label><input id="cfgTime" type="time" class="inp" required></div>
+          <div class="sm:col-span-2"><label class="lbl" for="cfgTypes">Invoice types (comma separated)</label><input id="cfgTypes" class="inp" required></div>
+          <div class="sm:col-span-2"><label class="lbl" for="cfgIntervals">Reminder intervals (days after invoice date, comma separated)</label><input id="cfgIntervals" class="inp" placeholder="15, 30, 40, 43"></div>
+        </div>
+        <div id="templateFields" class="space-y-3"></div>
+        <button id="cfgSave" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save automator settings</button>
+      </form>
+      <div class="card p-4 space-y-3 admin-only">
+        <h2 class="text-lg font-semibold text-slate-100">Connect the Google Sheet (Client Invoice Automator)</h2>
+        <p class="text-xs text-slate-400">The sheet's Apps Script sends the Finance Team requests, client emails and reminders.</p>
+        <form class="flex flex-wrap gap-2" onsubmit="saveScript(event)">
+          <label for="cfgScript" class="sr-only">Apps Script web app link</label>
+          <input id="cfgScript" class="inp flex-1 min-w-[16rem]" placeholder="https://script.google.com/macros/s/…/exec">
+          <button class="btn-primary">Save link</button>
+          <button type="button" class="btn" onclick="importSheet()" title="Copies the sheet's Config and ClientList tabs into the webapp"><i class="fa-solid fa-file-import"></i>Import Config &amp; ClientList from sheet</button>
+        </form>
+        <details class="text-xs text-slate-300">
+          <summary class="cursor-pointer font-semibold">Update or set up the sheet's Apps Script</summary>
+          <ol class="list-decimal ml-5 mt-2 space-y-1">
+            <li>Open the sheet, then <b>Extensions → Apps Script</b>. Open the <code>InvoiceAutomator</code> file, select all, and paste the code below in its place. Save.</li>
+            <li><b>Deploy → Manage deployments</b> → the web app → <b>Edit</b> (pencil) → Version: <b>New version</b> → Deploy. The link stays the same. (First time: <b>New deployment</b> → Web app; Execute as <b>Me</b>, Who has access <b>Anyone</b>, and paste its link above.)</li>
+            <li>In the editor, run <code>iyInstallTriggers</code> once if the timers aren't set up yet.</li>
+          </ol>
+          <div class="flex gap-2 mt-2 items-start">
+            <textarea id="scriptCode" readonly rows="8" class="inp font-mono !text-[11px]" aria-label="Apps Script code"></textarea>
+            <button type="button" class="btn" onclick="copyText('scriptCode')"><i class="fa-solid fa-copy"></i>Copy</button>
+          </div>
+        </details>
+      </div>
+      <div class="card p-4 space-y-3 admin-only">
+        <h2 class="text-lg font-semibold text-slate-100">Old receivables sheet dashboard</h2>
+        <p class="text-xs text-slate-400">Receivables now live in the database. This link to the sheet's own dashboard is only used to compare totals.</p>
+        <form onsubmit="saveReceivables(event)" class="flex flex-wrap gap-2">
+          <label for="r-script" class="sr-only">Apps Script web app link</label>
+          <input id="r-script" class="inp flex-1 min-w-[16rem]" placeholder="https://script.google.com/macros/s/…/exec">
+          <button class="btn-primary">Save link</button>
+          <button type="button" class="btn" onclick="compareDashboard()"><i class="fa-solid fa-scale-balanced"></i>Compare dashboard with sheet</button>
+        </form>
+        <div id="compareOut"></div>
+        <details class="text-xs text-slate-300">
+          <summary class="cursor-pointer font-semibold">The doGet() code for that script</summary>
+          <div class="flex gap-2 mt-2 items-start">
+            <textarea id="receivablesCode" readonly rows="9" class="inp font-mono !text-[11px]" aria-label="Apps Script code for Receivables"></textarea>
+            <button type="button" onclick="copyText('receivablesCode')" class="btn"><i class="fa-solid fa-copy"></i>Copy</button>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- PROJECT TRACKER -->
+    <section id="s-projects" class="space-y-4" hidden>
+      <div class="card p-4 space-y-3">
+        <h2 class="text-lg font-semibold text-slate-100">Project Tracker owners</h2>
+        <p class="text-xs text-slate-400">Link each Project Tracker owner to a login here. Linked people open the Project Tracker from the menu and see their own projects and stages. Admin and Management always get the full Project Tracker.</p>
+        <div class="overflow-x-auto"><table class="w-full" id="ptOwnersTable"></table></div>
+      </div>
+    </section>
+
+    <!-- EMAIL -->
+    <section id="s-email" class="space-y-4" hidden>
+      <form onsubmit="saveMail(event)" class="card p-4 space-y-3">
+        <h2 class="text-lg font-semibold text-slate-100">Leave emails (notifications@invincibleyou.world)</h2>
+        <p class="text-sm text-slate-300">Leave applications and decisions go out from the Google account that runs this script, with the employee's name as the sender name and their address as Reply-To.</p>
+        <ol class="text-sm text-slate-300 list-decimal pl-5 space-y-1">
+          <li>Sign in to Google as <b>notifications@invincibleyou.world</b> and open <a class="text-blue-600 underline" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">a new Apps Script project</a>.</li>
+          <li>Replace its code with the script below (<b>Copy</b>), save, and run <b>authorize</b> once to allow Gmail.</li>
+          <li><b>Deploy → New deployment → Web app</b>: Execute as <b>Me</b>, Who has access <b>Anyone</b>. Copy the <b>/exec</b> link.</li>
+          <li>Paste the link below and <b>Save</b>. The dashboard checks it answers before saving.</li>
+        </ol>
+        <div><div class="flex justify-between items-end"><label class="lbl" for="mailCode">Script</label><button type="button" class="btn mb-1" onclick="copyText('mailCode')"><i class="fa-solid fa-copy"></i> Copy</button></div>
+          <textarea id="mailCode" rows="8" readonly class="inp font-mono !text-xs"></textarea></div>
+        <div><label class="lbl" for="mailUrl">Script link (leave empty to send through the Client Invoice Automator's sheet script instead)</label>
+          <input id="mailUrl" maxlength="300" placeholder="https://script.google.com/macros/s/…/exec" class="inp"></div>
+        <div><button id="mailSave" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save</button></div>
+      </form>
+    </section>
+  </main>
+
+  <!-- EMAIL TEMPLATE PREVIEW -->
+  <div id="previewModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeModal('previewModal')">
+    <div class="card w-full max-w-3xl p-4 flex flex-col gap-3 h-[85vh]">
+      <div class="flex justify-between items-center"><h3 class="text-lg font-semibold text-slate-100">Email preview (sample values)</h3>
+        <button type="button" onclick="closeModal('previewModal')" aria-label="Close" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button></div>
+      <iframe id="previewFrame" sandbox title="Email preview" class="w-full flex-1 rounded border border-slate-700 bg-white"></iframe>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
+
+  <script>
+    const EMPLOYER_FIELDS = ['companyName', 'accountNumber', 'bank', 'ifsc', 'micr', 'bankAddress', 'gstin', 'pan'];
+    const TEMPLATES = [
+      { key: 'requestTemplate', label: 'Finance Team request email', vars: ['InvoiceType', 'Client', 'PO_Number', 'ItemDescription', 'AmountwithoutGST', 'InvoiceDate'] },
+      { key: 'firstTemplate', label: 'First email to the client (invoice attached)', vars: ['Client Name', 'ContactPoint', 'Invoice number', 'Due Date', 'InvoiceType'] },
+      { key: 'reminderTemplate', label: 'Reminder email (reply in the same thread)', vars: ['Client Name', 'ContactPoint', 'Invoice number', 'Due Date', 'InvoiceType'] },
+    ];
+    const SAMPLE = {
+      InvoiceType: 'Service', Client: 'SAMPLE CLIENT PVT LTD', 'Client Name': 'SAMPLE CLIENT PVT LTD', PO_Number: 'N/A', ItemDescription: 'Retainer fee - Nov',
+      AmountwithoutGST: '₹5,00,000.00', InvoiceDate: '01/11/2026', ContactPoint: 'Asha', 'Invoice number': 'VD/2026-27/99', 'Due Date': '16/12/2026',
+    };
+    let P = null;      // /api/payouts (admin)
+    let A = null;      // /api/client-invoices (automator)
+    let me = null;
+    let tab = 'company';
+    const loaded = {};
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const rs = (n) => 'Rs. ' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+    const showDate = (s) => new Date(s + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    const invNo = (inv) => (inv.number == null ? 'Not numbered yet' : (inv.kind === 'salary' ? 'SAL-' : 'RMB-') + String(inv.number).padStart(4, '0'));
+    const closeModal = (id) => $(id).classList.add('hidden');
+    const isAdmin = () => me.role === 'admin';
+
+    async function call(url, method = 'GET', body) {
+      const res = await fetch(url, { method, cache: 'no-store', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) { location.href = '/payouts.html?next=settings'; throw new Error('Please sign in'); }
+      if (!res.ok) throw new Error(data.error || 'Something went wrong, please try again');
+      return data;
+    }
+    async function save(url, body, okMsg) {
+      try { const d = await call(url, 'POST', body); toast(d.notice && typeof d.notice === 'string' ? d.notice : okMsg, 'success'); return d; }
+      catch (e) { if (e.message !== 'Please sign in') toast(e.message, 'error'); return null; }
+    }
+    function toast(msg, type = 'info', ms = 4000) {
+      const cls = type === 'success' ? 'border-emerald-500 text-emerald-700' : type === 'error' ? 'border-red-500 text-red-700' : 'border-blue-500 text-blue-700';
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto bg-white border ${cls} px-4 py-2.5 rounded-xl shadow-xl text-xs font-medium max-w-sm`;
+      el.setAttribute('role', 'status');
+      el.textContent = msg;
+      $('toastContainer').appendChild(el);
+      setTimeout(() => el.remove(), type === 'error' ? 9000 : ms);
+    }
+    function copyText(id) { navigator.clipboard.writeText($(id).value).then(() => toast('Copied', 'success'), () => $(id).select()); }
+    async function logout() { await fetch('/api/logout', { method: 'POST' }).catch(() => {}); location.href = '/payouts.html'; }
+
+    function tabList() {
+      return isAdmin()
+        ? [['company', 'Company'], ['invoicing', 'Invoicing'], ['receivables', 'Receivables'], ['projects', 'Project Tracker'], ['email', 'Email']]
+        : [['receivables', 'Receivables']]; // Finance Admin
+    }
+    function render() {
+      const tabs = tabList();
+      if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
+      $('tabs').innerHTML = tabs.map(([k, l]) => `<button role="tab" class="tab" aria-selected="${k === tab}" onclick="showTab('${k}')">${l}</button>`).join('');
+      document.querySelectorAll('main > section').forEach((el) => { el.hidden = el.id !== 's-' + tab; });
+      if (!loaded[tab]) { loaded[tab] = true; ({ company: loadCompany, invoicing: loadInvoicing, receivables: loadReceivables, projects: loadPtOwners, email: loadMail })[tab](); }
+    }
+    function showTab(k) { tab = k; history.replaceState(null, '', '/settings.html?tab=' + k); render(); }
+
+    // Admin data from the Invoicing API (employer, Drive, sheet link, invoices, logins).
+    async function payouts() { if (!P) P = await call('/api/payouts'); return P; }
+
+    // COMPANY
+    async function loadCompany() {
+      try { const p = await payouts(); EMPLOYER_FIELDS.forEach((f) => ($('e-' + f).value = p.employer[f] || '')); } catch (e) { toast(e.message, 'error'); }
+    }
+    async function saveEmployer(e) {
+      e.preventDefault();
+      const d = await save('/api/payouts', { action: 'employer', employer: Object.fromEntries(EMPLOYER_FIELDS.map((f) => [f, $('e-' + f).value])) }, 'Employer details saved');
+      if (d) P = d;
+    }
+
+    // INVOICING
+    const DRIVE_SCRIPT = `// Invincible YOU Payouts: saves approved invoice PDFs into Google Drive.
+const SECRET = '__SECRET__';
+function doPost(e) {
+  const out = (o) => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+  try {
+    const body = JSON.parse(e.postData.contents);
+    if (body.secret !== SECRET) return out({ error: 'Wrong secret: copy the script again from Settings in the dashboard' });
+    const folder = DriveApp.getFolderById(body.folderId);
+    if (body.action === 'delete') {
+      // Only files inside the invoice folder may be removed; they go to Drive's trash.
+      const file = DriveApp.getFileById(body.fileId);
+      let inFolder = false;
+      const parents = file.getParents();
+      while (parents.hasNext()) if (parents.next().getId() === folder.getId()) inFolder = true;
+      if (!inFolder) return out({ error: 'That file is not in the invoice folder' });
+      file.setTrashed(true);
+      return out({ deleted: true });
+    }
+    const old = folder.getFilesByName(body.name);
+    while (old.hasNext()) old.next().setTrashed(true); // re-copies replace the earlier file
+    const file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(body.data), 'application/pdf', body.name));
+    return out({ url: file.getUrl() });
+  } catch (err) {
+    return out({ error: String(err.message || err) });
+  }
+}`;
+
+
+    async function loadInvoicing() {
+      try {
+        const p = await payouts();
+        if (p.drive) {
+          $('d-folder').value = p.drive.folder ? `https://drive.google.com/drive/folders/${p.drive.folder}` : '';
+          $('d-script').value = p.drive.script;
+          $('driveScriptCode').value = DRIVE_SCRIPT.replace('__SECRET__', p.drive.secret);
+        }
+        if (p.sheetToken) $('sheetFormula').value = `=IMPORTDATA("${location.origin}/api/payout-sheet?token=${p.sheetToken}")`;
+        renderCancelList();
+      } catch (e) { toast(e.message, 'error'); }
+      loadStorage();
+    }
+    async function saveDrive(e) {
+      e.preventDefault();
+      const d = await save('/api/payouts', { action: 'drive', folder: $('d-folder').value, script: $('d-script').value }, 'Drive settings saved');
+      if (d) P = d;
+    }
+    async function loadStorage() {
+      try {
+        const u = await call('/api/bills?usage=1');
+        $('storageInfo').innerText = `${(u.bytes / 1048576).toFixed(1)} MB of 1,024 MB used by ${u.files} uploaded bill(s). ${u.old} are older than ${u.months} months.`;
+        $('clearBillsBtn').disabled = !u.old;
+      } catch (e) { $('storageInfo').innerText = e.message; }
+    }
+    async function clearOldBills() {
+      if (!confirm('Delete uploaded bill PDFs older than 3 months from storage? Invoices keep their details, but their PDFs will show the bill as deleted. Download any PDFs you need first. This cannot be undone.')) return;
+      try { const { deleted } = await call('/api/bills', 'DELETE'); toast(`${deleted} old bill(s) deleted`, 'success'); }
+      catch (e) { toast(e.message, 'error'); }
+      loadStorage();
+    }
+    function renderCancelList() {
+      const approved = P.invoices.filter((i) => i.status === 'approved');
+      $('cancelPick').innerHTML = `<option value="">${approved.length ? 'Choose an invoice…' : 'No approved invoices'}</option>`
+        + approved.map((i) => `<option value="${i.id}">${invNo(i)} · ${esc(i.name)} · ${showDate(i.date)} · ${rs(i.total)}</option>`).join('');
+    }
+    async function cancelInvoice(e) {
+      e.preventDefault();
+      const inv = P.invoices.find((i) => i.id === Number($('cancelPick').value));
+      if (!inv) return;
+      if (!confirm(`Cancel ${invNo(inv)} for ${inv.name} (${rs(inv.total)})? It will be removed from the payout register. This cannot be undone.`)) return;
+      try {
+        const res = await call('/api/payouts', 'POST', { action: 'cancel', id: inv.id, reason: $('cancelReason').value });
+        P = res;
+        $('cancelReason').value = '';
+        const n = res.notice || {};
+        toast(`${invNo(inv)} cancelled. ${n.freed ? `${n.freed} uploaded bill file(s) deleted from storage.` : 'No uploaded bill files to delete.'}`, 'success');
+        if (n.driveDeleted) toast('Its Google Drive copy was moved to trash', 'success');
+        else if (n.driveError) toast('Google Drive copy not deleted: ' + n.driveError, 'error');
+        renderCancelList();
+        loadStorage();
+      } catch (err) { toast(err.message, 'error'); }
+    }
+
+    // RECEIVABLES (Client Invoice Automator; the admin also gets the sheet connections)
+    const RECEIVABLES_CODE = `// Invincible YOU: replaces doGet(). Keeps the dashboard page and adds a key-protected data link.
+const RECEIVABLES_KEY = '__KEY__';
+
+function doGet(e) {
+  if (e && e.parameter && e.parameter.format === 'json') {
+    const out = (o) => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+    if (e.parameter.key !== RECEIVABLES_KEY) return out({ error: 'Wrong key: copy the code again from Settings in the dashboard' });
+    try {
+      return out(getDashboardData());
+    } catch (err) {
+      return out({ error: String(err.message || err) });
+    }
+  }
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('Invoice & Payment Dashboard')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}`;
+
+
+    async function loadReceivables() {
+      document.querySelectorAll('#s-receivables .admin-only').forEach((el) => { el.hidden = !isAdmin(); });
+      $('templateFields').innerHTML = TEMPLATES.map((t) => `<div>
+          <div class="flex justify-between items-end gap-2"><label class="lbl" for="cfg-${t.key}">${t.label}</label>
+            <button type="button" class="btn mb-1" onclick="previewTemplate('${t.key}')"><i class="fa-solid fa-eye"></i>Preview</button></div>
+          <textarea id="cfg-${t.key}" class="inp font-mono !text-xs" rows="4"></textarea>
+          <div class="text-[11px] text-slate-400 mt-1">Placeholders: ${t.vars.map((v) => `<code>{{${v}}}</code>`).join(' ')}</div></div>`).join('');
+      try {
+        A = await call('/api/client-invoices');
+        fillConfig();
+        if (isAdmin()) {
+          $('cfgScript').value = A.script || '';
+          const code = await fetch('/apps-script/' + (A.dbMode ? 'InvoiceAutomator.gs' : 'InvoiceAutomatorSheet.gs')).then((r) => r.text()).catch(() => '');
+          $('scriptCode').value = code.replace('__APP_URL__', location.origin).replace('__KEY__', A.key);
+          const c = await call('/api/receivables?config=1');
+          $('r-script').value = c.script;
+          $('receivablesCode').value = RECEIVABLES_CODE.replace('__KEY__', c.key);
+        }
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    function fillConfig() {
+      const c = A.config;
+      $('cfgFinance').value = c.financeEmails;
+      $('cfgDays').value = c.requestDaysBefore;
+      $('cfgTime').value = c.requestTime;
+      $('cfgTypes').value = c.invoiceTypes.join(', ');
+      $('cfgIntervals').value = c.reminderIntervals.join(', ');
+      TEMPLATES.forEach((t) => ($('cfg-' + t.key).value = c[t.key] || ''));
+    }
+    async function saveConfig(e) {
+      e.preventDefault();
+      const config = {
+        financeEmails: $('cfgFinance').value, requestDaysBefore: Number($('cfgDays').value), requestTime: $('cfgTime').value,
+        invoiceTypes: $('cfgTypes').value, reminderIntervals: $('cfgIntervals').value,
+        ...Object.fromEntries(TEMPLATES.map((t) => [t.key, $('cfg-' + t.key).value])),
+      };
+      $('cfgSave').disabled = true;
+      const d = await save('/api/client-invoices', { action: 'config', config }, 'Automator settings saved');
+      $('cfgSave').disabled = false;
+      if (d) { A = { ...A, ...d }; fillConfig(); }
+    }
+    function previewTemplate(key) {
+      $('previewFrame').srcdoc = Object.entries(SAMPLE).reduce((s, [k, v]) => s.split(`{{${k}}}`).join(esc(v)), $('cfg-' + key).value || '<p>(empty template)</p>');
+      $('previewModal').classList.remove('hidden');
+    }
+    async function saveScript(e) { e.preventDefault(); await save('/api/client-invoices', { action: 'script', script: $('cfgScript').value }, 'Sheet link saved'); }
+    async function importSheet() {
+      if (!confirm('Copy the sheet\'s Config and ClientList tabs into the webapp? Settings here are replaced; clients already here are kept.')) return;
+      const d = await save('/api/client-invoices', { action: 'import' }, 'Imported');
+      if (d) { A = { ...A, ...d }; fillConfig(); }
+    }
+    async function saveReceivables(e) {
+      e.preventDefault();
+      try {
+        const res = await fetch('/api/receivables', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ script: $('r-script').value }) });
+        const c = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(c.error || 'Could not save');
+        toast('Link saved', 'success');
+      } catch (err) { toast(err.message, 'error'); }
+    }
+    async function compareDashboard() {
+      $('compareOut').innerHTML = '<p class="text-xs text-slate-400">Reading both…</p>';
+      try {
+        const data = await call('/api/receivables?compare=1');
+        const rows = [['Total revenue', 'total', 'count'], ['Received', 'received', 'countReceived'], ['Receivables', 'pending', 'countPending'], ['Upcoming (excl. GST)', 'upcoming', 'countUpcoming']];
+        $('compareOut').innerHTML = `<table class="w-full"><tr><th class="th"></th><th class="th text-right">Database</th><th class="th text-right">Sheet dashboard</th><th class="th"></th></tr>`
+          + rows.map(([label, k, c]) => {
+            const same = data.sheet && Math.abs(data.db[k] - data.sheet[k]) < 0.01 && data.db[c] === data.sheet[c];
+            return `<tr><td class="td">${label}</td><td class="td text-right">${inr(data.db[k])} (${data.db[c]})</td><td class="td text-right">${data.sheet ? `${inr(data.sheet[k])} (${data.sheet[c]})` : '–'}</td>
+              <td class="td">${data.sheet ? (same ? '<span class="text-emerald-700">Same</span>' : '<span class="text-red-700">Different</span>') : ''}</td></tr>`;
+          }).join('') + '</table>' + (data.sheetError ? `<p class="text-xs text-red-700 mt-1">Sheet dashboard: ${esc(data.sheetError)}</p>` : '');
+      } catch (e) { $('compareOut').innerHTML = ''; toast(e.message, 'error'); }
+    }
+
+    // PROJECT TRACKER OWNER LINKS
+    async function ptApi(method, body) { return call('/api/project-tracker?view=links', method, body); }
+    function renderPtOwners(owners) {
+      const opts = (sel) => '<option value="">— Not linked —</option>' + P.users.map((u) => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(u.name || u.email)}${u.active ? '' : ' (inactive)'}</option>`).join('');
+      $('ptOwnersTable').innerHTML = `<tr><th class="th">Project Tracker owner</th><th class="th">Owner email</th><th class="th">Login here</th></tr>`
+        + (owners.map((o) => `<tr><td class="td">${esc(o.name)}</td><td class="td text-xs text-slate-400">${esc(o.email || '')}</td>
+            <td class="td"><select class="inp !py-1.5" aria-label="Login for ${esc(o.name)}" onchange="linkPtOwner('${esc(o.id)}', this.value)">${opts(o.userId)}</select></td></tr>`).join('')
+          || `<tr><td class="td text-slate-400" colspan="3">No owners in the Project Tracker yet.</td></tr>`);
+    }
+    async function loadPtOwners() {
+      try { await payouts(); renderPtOwners((await ptApi('GET')).owners); }
+      catch (e) { $('ptOwnersTable').innerHTML = `<tr><td class="td text-red-700">${esc(e.message)}</td></tr>`; }
+    }
+    async function linkPtOwner(ownerId, userId) {
+      try { renderPtOwners((await ptApi('POST', { ownerId, userId: userId || null })).owners); toast(userId ? 'Owner linked' : 'Owner unlinked', 'success'); }
+      catch (e) { toast(e.message, 'error'); loadPtOwners(); }
+    }
+
+    // EMAIL (People's leave emails)
+    async function loadMail() {
+      try {
+        const s = await call('/api/people');
+        $('mailUrl').value = s.notify.script || '';
+        const code = await fetch('/apps-script/Notifications.gs').then((r) => r.text()).catch(() => '');
+        $('mailCode').value = code.replace('__KEY__', s.notify.key);
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    async function saveMail(e) {
+      e.preventDefault();
+      $('mailSave').disabled = true;
+      await save('/api/people', { action: 'notifySettings', url: $('mailUrl').value.trim() }, 'Saved');
+      $('mailSave').disabled = false;
+    }
+
+    (async () => {
+      try { me = (await call('/api/people')).me; }
+      catch (e) {
+        if (e.message === 'Please sign in') return;
+        // The Finance Team has no People access: try the Invoicing API for who is signed in.
+        try { me = (await call('/api/payouts')).me; } catch { return; }
+      }
+      if (!isAdmin() && !(me.extraRoles || []).includes('finance_admin')) { location.href = '/payouts.html'; return; }
+      $('currentUser').innerText = me.email;
+      renderModules($('moduleNav'), { role: me.role, ptLinked: me.ptLinked, extraRoles: me.extraRoles, current: 'settings' });
+      tab = new URLSearchParams(location.search).get('tab') || tab;
+      render();
+    })();
+  </script>
+</body>
+</html>

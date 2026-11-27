@@ -68,9 +68,6 @@
         <button onclick="openPassword()" title="Change password" aria-label="Change password" class="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800">
           <i class="fa-solid fa-key"></i>
         </button>
-        <button id="settingsBtn" onclick="showTab('employer')" title="Settings" aria-label="Settings" class="hidden p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800">
-          <i class="fa-solid fa-gear"></i>
-        </button>
         <button onclick="logout()" title="Sign out" aria-label="Sign out" class="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800">
           <i class="fa-solid fa-right-from-bracket"></i>
         </button>
@@ -157,97 +154,6 @@
       <div class="overflow-x-auto"><table class="w-full" id="registerTable"></table></div>
     </section>
 
-    <!-- EMPLOYER (admin) -->
-    <section id="tab-employer" class="tab-panel space-y-4 hidden">
-      <h2 class="text-xl font-semibold text-slate-100"><i class="fa-solid fa-gear text-slate-400"></i> Settings</h2>
-      <div class="card p-4">
-        <h2 class="text-lg font-semibold text-slate-100 mb-1">Employer Details</h2>
-        <p class="text-xs text-slate-400 mb-4">Printed on every invoice as the billed party.</p>
-        <form onsubmit="saveEmployer(event)" class="grid sm:grid-cols-2 gap-3">
-          <div class="sm:col-span-2"><label class="lbl" for="e-companyName">Company name</label><input id="e-companyName" class="inp" maxlength="300"></div>
-          <div><label class="lbl" for="e-gstin">GSTIN</label><input id="e-gstin" class="inp uppercase" maxlength="300"></div>
-          <div><label class="lbl" for="e-pan">PAN</label><input id="e-pan" class="inp uppercase" maxlength="300"></div>
-          <div><label class="lbl" for="e-accountNumber">Account number</label><input id="e-accountNumber" class="inp" maxlength="300"></div>
-          <div><label class="lbl" for="e-bank">Bank</label><input id="e-bank" class="inp" maxlength="300"></div>
-          <div><label class="lbl" for="e-ifsc">IFSC</label><input id="e-ifsc" class="inp uppercase" maxlength="300"></div>
-          <div><label class="lbl" for="e-micr">MICR code</label><input id="e-micr" class="inp" maxlength="300"></div>
-          <div class="sm:col-span-2"><label class="lbl" for="e-bankAddress">Bank address</label><textarea id="e-bankAddress" rows="2" class="inp" maxlength="300"></textarea></div>
-          <div class="sm:col-span-2"><button class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save employer details</button></div>
-        </form>
-      </div>
-      <div class="card p-4 space-y-3">
-        <h2 class="text-lg font-semibold text-slate-100">Google Drive Copy of Approved Invoices</h2>
-        <p class="text-xs text-slate-400">On approval, each invoice PDF (with its bills) is saved into this folder, named like <code>RMB-0001 - Name - 2026-11-04.pdf</code>.</p>
-        <form onsubmit="saveDrive(event)" class="grid gap-3">
-          <div><label class="lbl" for="d-folder">Drive folder link</label><input id="d-folder" class="inp" placeholder="https://drive.google.com/drive/folders/…"></div>
-          <div><label class="lbl" for="d-script">Apps Script web app link (from step 4 below)</label><input id="d-script" class="inp" placeholder="https://script.google.com/macros/s/…/exec"></div>
-          <div><button class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save Drive settings</button></div>
-        </form>
-        <details class="text-xs text-slate-300">
-          <summary class="cursor-pointer font-semibold">One-time setup (about 5 minutes)</summary>
-          <ol class="list-decimal ml-5 mt-2 space-y-1">
-            <li>Signed in to the Google account that owns the folder, open <a class="underline" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com → New project</a>.</li>
-            <li>Delete what's there and paste the code below (it contains this app's secret key; keep it private).</li>
-            <li>Click <b>Deploy → New deployment</b>, type <b>Web app</b>, Execute as <b>Me</b>, Who has access <b>Anyone</b>. Click Deploy and allow access when Google asks.</li>
-            <li>Copy the <b>Web app URL</b> (ends in <code>/exec</code>) into the field above, paste the folder link, and save.</li>
-          </ol>
-          <p class="mt-2"><b>Already set up?</b> To update the script (for example so cancelling can delete Drive copies): paste the new code over the old, save, then <b>Deploy → Manage deployments</b> → pencil icon → Version <b>New version</b> → Deploy. The web app link stays the same.</p>
-          <div class="flex gap-2 mt-2 items-start">
-            <textarea id="driveScriptCode" readonly rows="9" class="inp font-mono text-[11px]" aria-label="Apps Script code"></textarea>
-            <button type="button" onclick="copyText('driveScriptCode')" class="btn"><i class="fa-solid fa-copy"></i>Copy</button>
-          </div>
-        </details>
-      </div>
-      <div class="card p-4 space-y-2">
-        <h2 class="text-lg font-semibold text-slate-100">Bill Storage</h2>
-        <p class="text-xs text-slate-400">Uploaded bill PDFs use Vercel Blob storage (free plan: 1 GB). Google Drive bills are not counted.</p>
-        <p id="storageInfo" class="text-sm text-slate-200">…</p>
-        <button id="clearBillsBtn" onclick="clearOldBills()" class="px-3 py-2 rounded-lg text-xs font-semibold bg-[#cc0000] hover:bg-[#a30000] text-white disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"><i class="fa-solid fa-trash"></i>Delete uploaded bills older than 3 months</button>
-      </div>
-      <div class="card p-4 space-y-3">
-        <h2 class="text-lg font-semibold text-slate-100">Receivables (Google Sheet)</h2>
-        <p class="text-xs text-slate-400">The Receivables module reads your invoice &amp; receivables sheet through its Apps Script. The sheet stays the place where data is kept and edited.</p>
-        <form onsubmit="saveReceivables(event)" class="grid gap-3">
-          <div><label class="lbl" for="r-script">Apps Script web app link</label><input id="r-script" class="inp" placeholder="https://script.google.com/macros/s/…/exec"></div>
-          <div><button class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save Receivables link</button></div>
-        </form>
-        <details class="text-xs text-slate-300">
-          <summary class="cursor-pointer font-semibold">One-time setup in your Apps Script (about 3 minutes)</summary>
-          <ol class="list-decimal ml-5 mt-2 space-y-1">
-            <li>Open the Receivables Apps Script project.</li>
-            <li>Replace its <code>doGet()</code> function with the code below (it keeps the dashboard page and adds a data link that needs this app's key).</li>
-            <li>Save, then <b>Deploy → Manage deployments</b> → pencil icon → Version <b>New version</b>; Execute as <b>Me</b>, Who has access <b>Anyone</b> → Deploy. (Or <b>New deployment</b> → Web app with those settings.)</li>
-            <li>Copy the <b>Web app URL</b> (ends in <code>/exec</code>) into the field above and save.</li>
-          </ol>
-          <div class="flex gap-2 mt-2 items-start">
-            <textarea id="receivablesCode" readonly rows="9" class="inp font-mono text-[11px]" aria-label="Apps Script code for Receivables"></textarea>
-            <button type="button" onclick="copyText('receivablesCode')" class="btn"><i class="fa-solid fa-copy"></i>Copy</button>
-          </div>
-        </details>
-      </div>
-      <div class="card p-4 space-y-3">
-        <h2 class="text-lg font-semibold text-slate-100">Project Tracker owners</h2>
-        <p class="text-xs text-slate-400">Link each Project Tracker owner to a login here. Linked people open the Project Tracker from the header button and see their own projects and stages. Admin and Management always get the full Project Tracker.</p>
-        <div class="overflow-x-auto"><table class="w-full" id="ptOwnersTable"></table></div>
-      </div>
-      <div class="card p-4 space-y-3">
-        <h2 class="text-lg font-semibold text-slate-100">Cancel an Approved Invoice</h2>
-        <p class="text-xs text-slate-400">For worst cases only. A cancelled invoice is removed from the payout register and can't be edited or approved again. Its number is not reused. Its uploaded bill PDFs are deleted from storage, and its Google Drive copy is moved to Drive's trash. A cancelled salary month can be invoiced again.</p>
-        <form onsubmit="cancelInvoice(event)" class="grid gap-3">
-          <div><label class="lbl" for="cancelPick">Approved invoice</label><select id="cancelPick" required class="inp"></select></div>
-          <div><label class="lbl" for="cancelReason">Reason (shown on the invoice)</label><textarea id="cancelReason" required rows="2" maxlength="480" class="inp"></textarea></div>
-          <div><button class="px-3 py-2 rounded-lg text-xs font-semibold bg-[#cc0000] hover:bg-[#a30000] text-white inline-flex items-center gap-1.5"><i class="fa-solid fa-ban"></i>Cancel invoice</button></div>
-        </form>
-      </div>
-      <div class="card p-4 space-y-2">
-        <h2 class="text-lg font-semibold text-slate-100">Google Sheet</h2>
-        <p class="text-xs text-slate-400">Paste this formula into cell A1 of a sheet. It lists every month's payout register and Google refreshes it about every hour. Add <code>&amp;month=2026-11</code> inside the link for one month only. Anyone with this link can read the payouts, so share the sheet carefully.</p>
-        <div class="flex gap-2">
-          <input id="sheetFormula" readonly class="inp font-mono text-xs" aria-label="Google Sheets formula">
-          <button onclick="copySheetFormula()" class="btn"><i class="fa-solid fa-copy"></i>Copy</button>
-        </div>
-      </div>
-    </section>
   </main>
 
   <!-- INVOICE MODAL -->
@@ -377,7 +283,6 @@
       employee: [['invoices', 'My Invoices']],
       finance: [['finSalary', 'Salary Invoices'], ['finReimb', 'Reimbursement Invoices'], ['finDirect', 'Direct Expense Invoices']],
     };
-    const EMPLOYER_FIELDS = ['companyName', 'accountNumber', 'bank', 'ifsc', 'micr', 'bankAddress', 'gstin', 'pan'];
     const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
     const $ = (id) => document.getElementById(id);
@@ -432,25 +337,14 @@
       $('currentUser').innerText = data.me.email;
       renderModules($('moduleNav'), { role: data.me.role, ptLinked: data.me.ptLinked, extraRoles: data.me.extraRoles, current: 'payouts' });
       $('directBtn').style.display = data.me.role === 'admin' ? '' : 'none';
-      $('settingsBtn').classList.toggle('hidden', data.me.role !== 'admin');
       $('tabs').innerHTML = TABS[data.me.role].map(([k, label]) => `<button class="tab" data-tab="${k}" onclick="showTab('${k}')">${label}</button>`).join('');
       if (firstLoad) fillForms();
       renderInvoices();
-      renderCancelList();
-      const allowed = TABS[data.me.role].map(([k]) => k).concat(data.me.role === 'admin' ? ['employer'] : []);
+      const allowed = TABS[data.me.role].map(([k]) => k);
       showTab(firstLoad || !allowed.includes(currentTab) ? allowed[0] : currentTab);
     }
 
     function fillForms() {
-      EMPLOYER_FIELDS.forEach((f) => ($('e-' + f).value = state.employer[f] || ''));
-      if (state.drive) {
-        $('d-folder').value = state.drive.folder ? `https://drive.google.com/drive/folders/${state.drive.folder}` : '';
-        $('d-script').value = state.drive.script;
-        $('driveScriptCode').value = DRIVE_SCRIPT.replace('__SECRET__', state.drive.secret);
-      }
-      if (state.sheetToken) {
-        $('sheetFormula').value = `=IMPORTDATA("${location.origin}/api/payout-sheet?token=${state.sheetToken}")`;
-      }
       const now = new Date();
       $('regFrom').value = $('finFrom').value = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
       $('regTo').value = $('finTo').value = ymd(new Date(now.getFullYear(), now.getMonth() + 1, 0));
@@ -461,11 +355,8 @@
       const panel = tab.startsWith('fin') ? 'fin' : tab; // both Finance Team tabs share one panel
       document.querySelectorAll('.tab-panel').forEach((el) => el.classList.toggle('hidden', el.id !== 'tab-' + panel));
       document.querySelectorAll('.tab').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
-      $('settingsBtn').classList.toggle('!text-blue-700', tab === 'employer');
-      $('settingsBtn').classList.toggle('bg-blue-50', tab === 'employer');
       if (tab === 'register') loadRegister();
       if (panel === 'fin') renderFinance();
-      if (tab === 'employer') { loadStorage(); loadPtOwners(); loadReceivablesConfig(); }
     }
 
     // INVOICES
@@ -792,27 +683,6 @@
       reject(reviewId);
     }
 
-    function renderCancelList() {
-      if (!state || state.me.role !== 'admin') return;
-      const approved = state.invoices.filter((i) => i.status === 'approved');
-      $('cancelPick').innerHTML = `<option value="">${approved.length ? 'Choose an invoice…' : 'No approved invoices'}</option>`
-        + approved.map((i) => `<option value="${i.id}">${invNo(i)} · ${esc(i.name)} · ${showDate(i.date)} · ${rs(i.total)}</option>`).join('');
-    }
-
-    async function cancelInvoice(e) {
-      e.preventDefault();
-      const inv = state.invoices.find((i) => i.id === Number($('cancelPick').value));
-      if (!inv) return;
-      if (!window.confirm(`Cancel ${invNo(inv)} for ${inv.name} (${rs(inv.total)})? It will be removed from the payout register. This cannot be undone.`)) return;
-      const res = await post({ action: 'cancel', id: inv.id, reason: $('cancelReason').value });
-      if (!res) return;
-      $('cancelReason').value = '';
-      const n = res.notice || {};
-      toast(`${invNo(inv)} cancelled. ${n.freed ? `${n.freed} uploaded bill file(s) deleted from storage.` : 'No uploaded bill files to delete.'}`, 'success');
-      if (n.driveDeleted) toast('Its Google Drive copy was moved to trash', 'success');
-      else if (n.driveError) toast('Google Drive copy not deleted: ' + n.driveError, 'error');
-      loadStorage();
-    }
 
     function reject(id) { rejectId = id; $('rejectNote').value = ''; openModal('rejectModal'); }
     async function submitReject(e) {
@@ -899,92 +769,6 @@
       return `<div class="flex gap-1">
         <label class="btn cursor-pointer" title="Upload a PDF (max 2 MB) or a JPEG/PNG image (saved as PDF)"><i class="fa-solid fa-upload"></i>PDF/JPG/PNG<input type="file" accept="application/pdf,image/jpeg,image/png" class="sr-only" aria-label="Upload bill PDF, JPEG or PNG, row ${n + 1}" onchange="uploadBill(${n}, this)"></label>
         <button type="button" class="btn" onclick="linkBill(${n})" title="Google Drive link" aria-label="Google Drive link, row ${n + 1}"><i class="fa-brands fa-google-drive"></i>Drive</button></div>`;
-    }
-
-    // RECEIVABLES (Settings): Apps Script link + the doGet() code with this app's key
-    const RECEIVABLES_CODE = `// Invincible YOU: replaces doGet(). Keeps the dashboard page and adds a key-protected data link.
-const RECEIVABLES_KEY = '__KEY__';
-
-function doGet(e) {
-  if (e && e.parameter && e.parameter.format === 'json') {
-    const out = (o) => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
-    if (e.parameter.key !== RECEIVABLES_KEY) return out({ error: 'Wrong key: copy the code again from Settings (gear icon)' });
-    try {
-      return out(getDashboardData());
-    } catch (err) {
-      return out({ error: String(err.message || err) });
-    }
-  }
-  return HtmlService.createTemplateFromFile('Index')
-    .evaluate()
-    .setTitle('Invoice & Payment Dashboard')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
-}`;
-
-    async function loadReceivablesConfig() {
-      try {
-        const res = await fetch('/api/receivables?config=1');
-        const c = await res.json();
-        if (!res.ok) throw new Error(c.error || 'Could not load');
-        $('r-script').value = c.script;
-        $('receivablesCode').value = RECEIVABLES_CODE.replace('__KEY__', c.key);
-      } catch (e) { toast(e.message, 'error'); }
-    }
-
-    async function saveReceivables(e) {
-      e.preventDefault();
-      try {
-        const res = await fetch('/api/receivables', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ script: $('r-script').value }) });
-        const c = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(c.error || 'Could not save');
-        toast('Receivables link saved', 'success');
-      } catch (err) { toast(err.message, 'error'); }
-    }
-
-    // PROJECT TRACKER OWNER LINKS (Settings)
-    async function ptApi(method, body) {
-      const res = await fetch('/api/project-tracker?view=links', { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Could not reach the Project Tracker');
-      return data;
-    }
-
-    function renderPtOwners(owners) {
-      const opts = (sel) => '<option value="">— Not linked —</option>' + state.users.map((u) => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(u.name || u.email)}${u.active ? '' : ' (inactive)'}</option>`).join('');
-      $('ptOwnersTable').innerHTML = `<tr><th class="th">Project Tracker owner</th><th class="th">Owner email</th><th class="th">Login here</th></tr>`
-        + (owners.map((o) => `<tr><td class="td">${esc(o.name)}</td><td class="td text-xs text-slate-400">${esc(o.email || '')}</td>
-            <td class="td"><select class="inp !py-1.5" aria-label="Login for ${esc(o.name)}" onchange="linkPtOwner('${esc(o.id)}', this.value)">${opts(o.userId)}</select></td></tr>`).join('')
-          || `<tr><td class="td text-slate-400" colspan="3">No owners in the Project Tracker yet.</td></tr>`);
-    }
-
-    async function loadPtOwners() {
-      try { renderPtOwners((await ptApi('GET')).owners); }
-      catch (e) { $('ptOwnersTable').innerHTML = `<tr><td class="td text-red-700">${esc(e.message)}</td></tr>`; }
-    }
-
-    async function linkPtOwner(ownerId, userId) {
-      try {
-        renderPtOwners((await ptApi('POST', { ownerId, userId: userId || null })).owners);
-        toast(userId ? 'Owner linked' : 'Owner unlinked', 'success');
-      } catch (e) { toast(e.message, 'error'); loadPtOwners(); }
-    }
-
-    async function loadStorage() {
-      try {
-        const u = await billApi('GET', '?usage=1');
-        $('storageInfo').innerText = `${(u.bytes / 1048576).toFixed(1)} MB of 1,024 MB used by ${u.files} uploaded bill(s). ${u.old} are older than ${u.months} months.`;
-        $('clearBillsBtn').disabled = !u.old;
-      } catch (e) { $('storageInfo').innerText = e.message; }
-    }
-
-    async function clearOldBills() {
-      if (!window.confirm('Delete uploaded bill PDFs older than 3 months from storage? Invoices keep their details, but their PDFs will show the bill as deleted. Download any PDFs you need first. This cannot be undone.')) return;
-      try {
-        const { deleted } = await billApi('DELETE', '');
-        toast(`${deleted} old bill(s) deleted`, 'success');
-      } catch (e) { toast(e.message, 'error'); }
-      loadStorage();
     }
 
     // PAYOUT REGISTER
@@ -1120,52 +904,6 @@ function doGet(e) {
     }
 
     // PROFILE / EMPLOYER / LOGINS
-    function saveEmployer(e) {
-      e.preventDefault();
-      post({ action: 'employer', employer: Object.fromEntries(EMPLOYER_FIELDS.map((f) => [f, $('e-' + f).value])) }, 'Employer details saved');
-    }
-
-    // Runs in the admin's Google account; saves PDFs the app sends into the chosen folder.
-    const DRIVE_SCRIPT = `// Invincible YOU Payouts: saves approved invoice PDFs into Google Drive.
-const SECRET = '__SECRET__';
-function doPost(e) {
-  const out = (o) => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
-  try {
-    const body = JSON.parse(e.postData.contents);
-    if (body.secret !== SECRET) return out({ error: 'Wrong secret: copy the script again from Settings (gear icon)' });
-    const folder = DriveApp.getFolderById(body.folderId);
-    if (body.action === 'delete') {
-      // Only files inside the invoice folder may be removed; they go to Drive's trash.
-      const file = DriveApp.getFileById(body.fileId);
-      let inFolder = false;
-      const parents = file.getParents();
-      while (parents.hasNext()) if (parents.next().getId() === folder.getId()) inFolder = true;
-      if (!inFolder) return out({ error: 'That file is not in the invoice folder' });
-      file.setTrashed(true);
-      return out({ deleted: true });
-    }
-    const old = folder.getFilesByName(body.name);
-    while (old.hasNext()) old.next().setTrashed(true); // re-copies replace the earlier file
-    const file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(body.data), 'application/pdf', body.name));
-    return out({ url: file.getUrl() });
-  } catch (err) {
-    return out({ error: String(err.message || err) });
-  }
-}`;
-
-    function saveDrive(e) {
-      e.preventDefault();
-      post({ action: 'drive', folder: $('d-folder').value, script: $('d-script').value }, 'Drive settings saved');
-    }
-
-    function copyText(id) {
-      navigator.clipboard.writeText($(id).value).then(() => toast('Copied', 'success'), () => $(id).select());
-    }
-
-    function copySheetFormula() {
-      navigator.clipboard.writeText($('sheetFormula').value).then(() => toast('Formula copied', 'success'), () => $('sheetFormula').select());
-    }
-
     // Salary in effect on a day (same rule as the server): latest revision effective on/before it;
     // a starting salary counts from the beginning.
     function salaryOn(userId, day, fallback) {
@@ -1210,6 +948,7 @@ function doPost(e) {
         if (['project-tracker', 'projects'].includes(next)) { location.href = '/projects.html'; return; }
         if (next === 'priorities' && data.role !== 'employee') { location.href = '/priorities.html'; return; }
         if (next === 'people') { location.href = '/people.html'; return; }
+        if (next === 'settings') { location.href = '/settings.html'; return; }
         if (next === 'receivables' && (data.role !== 'employee' || data.extraRoles.includes('finance_admin'))) { location.href = '/receivables.html'; return; }
         if (next === 'revenue' && (data.role !== 'employee' || data.extraRoles.includes('finance_admin'))) { location.href = '/revenue.html'; return; }
         if (data.role === 'management') { location.href = '/'; return; } // Management's home is the Expense Dashboard

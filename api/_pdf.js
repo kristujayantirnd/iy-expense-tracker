@@ -202,7 +202,7 @@ export const SCRIPT_URL = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/ex
 async function driveScript(db, payload) {
   const rows = await db`select key, value from settings where key in ('driveFolder', 'driveScript')`;
   const cfg = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  if (!cfg.driveFolder || !SCRIPT_URL.test(cfg.driveScript || '')) throw new Error('Set the Drive folder and script link in Settings (gear icon)');
+  if (!cfg.driveFolder || !SCRIPT_URL.test(cfg.driveScript || '')) throw new Error('Set the Drive folder and script link in Settings, Invoicing');
   const res = await fetch(cfg.driveScript, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain' }, // Apps Script reads the raw body
@@ -221,7 +221,7 @@ export async function deleteFromDrive(db, id) {
   if (!fileId) return { deleted: false, error: '' };
   try {
     const reply = await driveScript(db, { action: 'delete', fileId });
-    if (!reply.deleted) throw new Error('Update the Drive script in Settings (gear icon) so it can delete files');
+    if (!reply.deleted) throw new Error('Update the Drive script in Settings, Invoicing so it can delete files');
     await db`update invoices set drive_url = '', drive_error = '' where id = ${id}`;
     return { deleted: true, error: '' };
   } catch (e) {

@@ -290,7 +290,6 @@
       <!-- Client Invoice Automator: Admin and Finance Admin only (shown by invoice-automator.js) -->
       <li class="nav-item manage-only d-none"><button class="nav-link" id="manage-tab" data-bs-toggle="tab" data-bs-target="#manage-sec" type="button"><i class="fa-solid fa-pen-to-square me-1"></i> Manage Invoices</button></li>
       <li class="nav-item manage-only d-none"><button class="nav-link" id="clients-tab" data-bs-toggle="tab" data-bs-target="#clients-sec" type="button"><i class="fa-solid fa-address-book me-1"></i> Clients</button></li>
-      <li class="nav-item manage-only d-none"><button class="nav-link" id="settings-tab" data-bs-toggle="tab" data-bs-target="#settings-sec" type="button"><i class="fa-solid fa-gear me-1"></i> Automator Settings</button></li>
     </ul>
 
     <div class="tab-content" id="dashboardTabsContent">
@@ -372,69 +371,6 @@
         </div>
       </div>
 
-      <div class="tab-pane fade" id="settings-sec" role="tabpanel">
-        <form class="filter-card p-3 mb-3" onsubmit="saveConfig(event)">
-          <div class="row g-3">
-            <div class="col-md-6"><label class="form-label small fw-semibold" for="cfgFinance">Finance Team emails (first one is "To", the rest are copied)</label>
-              <textarea id="cfgFinance" class="form-control" rows="2"></textarea></div>
-            <div class="col-6 col-md-3"><label class="form-label small fw-semibold" for="cfgDays">Request email: days before invoice date</label>
-              <input id="cfgDays" type="number" min="0" max="60" class="form-control" required></div>
-            <div class="col-6 col-md-3"><label class="form-label small fw-semibold" for="cfgTime">Request email: time</label>
-              <input id="cfgTime" type="time" class="form-control" required></div>
-            <div class="col-md-6"><label class="form-label small fw-semibold" for="cfgTypes">Invoice types (comma separated)</label>
-              <input id="cfgTypes" class="form-control" required></div>
-            <div class="col-md-6"><label class="form-label small fw-semibold" for="cfgIntervals">Reminder intervals (days after invoice date, comma separated)</label>
-              <input id="cfgIntervals" class="form-control" placeholder="15, 30, 40, 43"></div>
-            <div class="col-12" id="templateFields"></div>
-          </div>
-          <button class="btn btn-primary fw-semibold mt-3"><i class="fa-solid fa-floppy-disk me-1"></i>Save settings</button>
-        </form>
-        <div class="filter-card p-3 admin-only d-none">
-          <h2 class="h6 fw-bold">Move Receivables to the database (admin)</h2>
-          <div class="small mb-2" id="dbMoveState"></div>
-          <details class="small mb-3" open>
-            <summary class="fw-semibold" style="cursor:pointer">Steps (about 10 minutes)</summary>
-            <ol class="mt-2">
-              <li>Open the sheet → <b>Extensions → Apps Script</b>. Open the <code>InvoiceAutomator</code> file, select all, and paste the new code below in its place. Save.</li>
-              <li><b>Deploy → Manage deployments</b> → the web app → <b>Edit</b> (pencil) → Version: <b>New version</b> → Deploy. (The web app link stays the same.)</li>
-              <li>Straight away, click <b>Move to database</b>. It copies <i>Invoice Extracts</i> and <i>RequestInvoice</i> into the database, writes each record's id in a new <b>AppId</b> column, and switches Receivables to the database. Until you click it, the invoice screens can't reach the sheet.</li>
-              <li>Click <b>Compare dashboard with sheet</b> to check the totals match the old dashboard.</li>
-              <li>In the editor, run <code>iyInstallTriggers</code> once (the timers now report each email back to the app).</li>
-              <li>After checking, you can delete the <i>Summary</i>, <i>Config</i> and <i>ClientList</i> tabs. Keep <i>Invoice Extracts</i> and <i>RequestInvoice</i>, and don't delete or edit their AppId column.</li>
-            </ol>
-            <div class="d-flex gap-2 align-items-start mb-2">
-              <textarea id="dbScriptCode" readonly rows="6" class="form-control font-monospace" style="font-size:11px" aria-label="New Apps Script code (database version)"></textarea>
-              <button type="button" class="btn btn-light border" onclick="navigator.clipboard.writeText($id('dbScriptCode').value).then(() => toast('Code copied'), () => toast('Select the code and copy it', false))"><i class="fa-solid fa-copy"></i> Copy</button>
-            </div>
-            <div class="d-flex gap-2 flex-wrap">
-              <button type="button" class="btn btn-primary btn-sm fw-semibold" id="dbMoveBtn" onclick="moveToDatabase()"><i class="fa-solid fa-database me-1"></i>Move to database</button>
-              <button type="button" class="btn btn-light border btn-sm fw-semibold" onclick="compareDashboard()"><i class="fa-solid fa-scale-balanced me-1"></i>Compare dashboard with sheet</button>
-            </div>
-            <div id="compareOut"></div>
-          </details>
-          <h2 class="h6 fw-bold">Connect the Google Sheet (admin)</h2>
-          <form class="d-flex flex-wrap gap-2 mb-2" onsubmit="saveScript(event)">
-            <label for="cfgScript" class="visually-hidden">Apps Script web app link</label>
-            <input id="cfgScript" class="form-control" style="flex:1;min-width:16rem" placeholder="https://script.google.com/macros/s/…/exec">
-            <button class="btn btn-primary fw-semibold">Save link</button>
-            <button type="button" class="btn btn-light border fw-semibold" onclick="importSheet()" title="Copies the sheet's Config and ClientList tabs into the webapp"><i class="fa-solid fa-file-import me-1"></i>Import Config &amp; ClientList from sheet</button>
-          </form>
-          <details class="small">
-            <summary class="fw-semibold" style="cursor:pointer">One-time setup in the sheet's Apps Script (about 5 minutes)</summary>
-            <ol class="mt-2">
-              <li>Open the sheet, then <b>Extensions → Apps Script</b>. Add a new script file named <code>InvoiceAutomator</code> and paste the code below.</li>
-              <li><b>Deploy → New deployment</b> → Web app; Execute as <b>Me</b>, Who has access <b>Anyone</b> → Deploy. Allow the Gmail, Drive and Sheets access it asks for. Paste the <b>Web app URL</b> above and save.</li>
-              <li>Click <b>Import Config &amp; ClientList from sheet</b>, then check the Clients tab and the settings above.</li>
-              <li>In the editor, run <code>iyInstallTriggers</code> once. It swaps the old timers for the new ones.</li>
-              <li>Delete the old files <code>MenuAndUI.gs</code>, <code>Form.html</code>, <code>EmailTemplate.html</code>, <code>Email Scheduler</code> and <code>ClientEmail.gs</code>. Keep <code>Utils.gs</code> and the PDF extraction script.</li>
-            </ol>
-            <div class="d-flex gap-2 align-items-start">
-              <textarea id="scriptCode" readonly rows="8" class="form-control font-monospace" style="font-size:11px" aria-label="Apps Script code"></textarea>
-              <button type="button" class="btn btn-light border" onclick="copyCode()"><i class="fa-solid fa-copy"></i> Copy</button>
-            </div>
-          </details>
-        </div>
-      </div>
     </div>
   </div>
 
@@ -527,12 +463,6 @@
     </form></div>
   </div>
 
-  <div class="modal fade" id="previewModal" tabindex="-1" aria-labelledby="previewTitle" aria-hidden="true">
-    <div class="modal-dialog modal-lg"><div class="modal-content">
-      <div class="modal-header"><h2 class="modal-title h5" id="previewTitle">Email preview (sample values)</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
-      <div class="modal-body p-0"><iframe id="previewFrame" title="Email preview" sandbox="" style="width:100%;height:70vh;border:0"></iframe></div>
-    </div></div>
-  </div>
 
   <div class="modal fade" id="pdfModal" tabindex="-1" aria-labelledby="pdfTitle" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered"><div class="modal-content">

@@ -37,7 +37,7 @@ const totals = (list) => {
 };
 
 async function fromSheet(script) {
-  if (!script) throw new Error('Receivables is not set up yet. The admin adds the Apps Script link in Settings (gear icon).');
+  if (!script) throw new Error('Receivables is not set up yet. The admin adds the Apps Script link in Settings, Receivables.');
   const r = await fetch(`${script}?format=json&key=${receivablesToken()}`, { redirect: 'follow' });
   const out = await r.json().catch(() => null);
   if (!out) throw new Error(`The Apps Script answered with HTTP ${r.status}. Check it is deployed as Execute as: Me, Who has access: Anyone.`);

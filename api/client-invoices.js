@@ -94,7 +94,7 @@ const readDrafts = (db) => db`select id, client, invoice_type as "invoiceType", 
 // Runs one action in the sheet's Apps Script (it reads the config and clients back from /api/client-invoices?key=).
 export async function script(db, payload) {
   const url = await getSetting(db, 'invoiceScript');
-  if (!SCRIPT_URL.test(url)) throw new Bad('The admin has not connected the Google Sheet yet (Receivables, Automator Settings).');
+  if (!SCRIPT_URL.test(url)) throw new Bad('The admin has not connected the Google Sheet yet (Settings, Receivables).');
   let res;
   try {
     res = await fetch(url, {
@@ -811,7 +811,7 @@ export default async function handler(req, res) {
   const db = sql();
   // The Apps Script reads the settings and the address book with the shared key (no login).
   if (req.method === 'GET' && req.query.key !== undefined) {
-    if (req.query.key !== invoiceToken()) return res.status(403).json({ error: 'Wrong key: copy the script again from Receivables, Automator Settings' });
+    if (req.query.key !== invoiceToken()) return res.status(403).json({ error: 'Wrong key: copy the script again from Settings, Receivables' });
     return res.status(200).json({ config: await readConfig(db), clients: await readClients(db), emailQueue: await queueMode(db) });
   }
   // The Apps Script timers report the emails they sent (db mode), with the same key.

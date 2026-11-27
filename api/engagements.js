@@ -403,7 +403,7 @@ async function cleanSchedule(db, planId, rows) {
 // skipped), each accounted to the plan's items in proportion to their signed-up amounts.
 async function generateInvoices(db, me, body) {
   const id = intId(body.id, 'plan');
-  if (!(await isDb(db))) throw new Bad('Receivables must be moved to the database first (Receivables → Automator Settings)');
+  if (!(await isDb(db))) throw new Bad('Receivables must be moved to the database first (Settings → Receivables)');
   const [plan] = await db`select p.name, p.frozen_total::float8 as "frozenTotal", c.name as client from client_plans p join clients c on c.id = p.client_id where p.id = ${id}`;
   if (!plan) throw new Bad('That plan no longer exists');
   if (plan.frozenTotal == null) throw new Bad('Freeze the plan first, so the signed-up total the invoices add up to is fixed');

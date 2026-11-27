@@ -30,8 +30,8 @@ const REQUEST_COLS = (db, id) => db`select id, invoice_type as "invoiceType", cl
 function requestJob(q, cfg) {
   const finance = emails(cfg.financeEmails);
   const job = { key: `request:${q.id}`, kind: 'request', id: q.id, client: q.client, label: `Finance Team request · ${q.client} · ${q.invoiceType}` };
-  if (!finance.length) return { ...job, problem: 'Add the Finance Team emails in Automator Settings' };
-  if (!cfg.requestTemplate) return { ...job, problem: 'Add the Finance Team request template in Automator Settings' };
+  if (!finance.length) return { ...job, problem: 'Add the Finance Team emails in Settings, Receivables' };
+  if (!cfg.requestTemplate) return { ...job, problem: 'Add the Finance Team request template in Settings, Receivables' };
   return {
     ...job, to: finance[0], cc: finance.slice(1), subject: `Invoice Request: ${q.client} ${q.invoiceType}`,
     html: fill(cfg.requestTemplate, {
@@ -64,7 +64,7 @@ function reminderJob(r, c, cfg, due) {
   if (!c) return { ...job, problem: 'Client not in the client list' };
   const to = emails(c.emails);
   if (!to.length) return { ...job, problem: 'The client has no email address' };
-  if (!cfg.reminderTemplate) return { ...job, problem: 'Add the reminder email template in Automator Settings' };
+  if (!cfg.reminderTemplate) return { ...job, problem: 'Add the reminder email template in Settings, Receivables' };
   return {
     ...job, to: to[0], cc: to.slice(1), thread: r.thread, invoiceNumber: r.invoiceNumber, invoiceDate: r.invoiceDate,
     intervals: (cfg.reminderIntervals || []).map(Number).filter((n) => n > 0), due,

@@ -5,15 +5,6 @@ let inv = { config: null, clients: [], drafts: [], rowDrafts: {}, rows: [], admi
 const rkey = (r) => (r.id !== undefined ? r.id : r.row);
 const rowByKey = (k) => inv.rows.find((x) => rkey(x) === k);
 
-const TEMPLATES = [
-  { key: 'requestTemplate', label: 'Finance Team request email', vars: ['InvoiceType', 'Client', 'PO_Number', 'ItemDescription', 'AmountwithoutGST', 'InvoiceDate'] },
-  { key: 'firstTemplate', label: 'First email to the client (invoice attached)', vars: ['Client Name', 'ContactPoint', 'Invoice number', 'Due Date', 'InvoiceType'] },
-  { key: 'reminderTemplate', label: 'Reminder email (reply in the same thread)', vars: ['Client Name', 'ContactPoint', 'Invoice number', 'Due Date', 'InvoiceType'] },
-];
-const SAMPLE = {
-  InvoiceType: 'Service', Client: 'SAMPLE CLIENT PVT LTD', 'Client Name': 'SAMPLE CLIENT PVT LTD', PO_Number: 'N/A', ItemDescription: 'Retainer fee - Nov',
-  AmountwithoutGST: '₹5,00,000.00', InvoiceDate: '01/11/2026', ContactPoint: 'Asha', 'Invoice number': 'VD/2026-27/99', 'Due Date': '16/12/2026',
-};
 const ROW_STATUS = { NEW_ENTRY: 'New entry', APPROVED: 'Approved', REMINDER: 'Emailed · reminders on', 'Payment Received': 'Payment received' };
 const $id = (id) => document.getElementById(id);
 // Live search: every typed word must appear somewhere in the row's text (case-insensitive).
@@ -83,15 +74,6 @@ async function startAutomator(admin) {
   inv.admin = admin;
   document.querySelectorAll('.manage-only').forEach((el) => el.classList.remove('d-none'));
   if (admin) document.querySelectorAll('.admin-only').forEach((el) => el.classList.remove('d-none'));
-  $id('templateFields').innerHTML = TEMPLATES.map((t) => `
-    <div class="mb-3">
-      <div class="d-flex justify-content-between align-items-end gap-2">
-        <label class="form-label small fw-semibold mb-1" for="cfg-${t.key}">${t.label}</label>
-        <button type="button" class="btn btn-light border btn-sm mb-1" onclick="previewTemplate('${t.key}')"><i class="fa-solid fa-eye me-1"></i>Preview</button>
-      </div>
-      <textarea id="cfg-${t.key}" class="form-control font-monospace" rows="4" style="font-size:12px"></textarea>
-      <div class="form-text">Placeholders: ${t.vars.map((v) => `<code>{{${v}}}</code>`).join(' ')}</div>
-    </div>`).join('');
   $id('manage-tab').addEventListener('shown.bs.tab', () => { if (!inv.rows.length) loadRows(); });
   const res = await fetch('/api/client-invoices');
   const data = await res.json().catch(() => ({}));
@@ -101,15 +83,6 @@ async function startAutomator(admin) {
   if (inv.rows.length) renderManage();
   renderClients();
   renderDrafts();
-  fillConfig();
-  if (admin) {
-    $id('cfgScript').value = data.script || '';
-    // the script that matches the current mode; the new (database) one is also shown for the move
-    const fill = (code) => code.replace('__APP_URL__', location.origin).replace('__KEY__', data.key);
-    const [sheetCode, dbCode] = await Promise.all(['InvoiceAutomatorSheet.gs', 'InvoiceAutomator.gs'].map((f) => fetch('/apps-script/' + f).then((r) => r.text()).catch(() => '')));
-    $id('scriptCode').value = fill(data.dbMode ? dbCode : sheetCode);
-    $id('dbScriptCode').value = fill(dbCode);
-  }
 }
 
 /* ---------- Database mode ---------- */
@@ -125,17 +98,8 @@ function engModeInfo(data) {
   $id('dbTools').classList.toggle('d-none', !inv.dbMode);
   $id('resyncBtn').innerHTML = `<i class="fa-solid fa-arrows-rotate me-1"></i>Retry sheet sync${inv.sheetWaiting ? ` <span class="badge bg-danger">${inv.sheetWaiting}</span>` : ''}`;
   $id('rowSaveBtn').textContent = inv.dbMode ? 'Save' : 'Save to sheet';
-  const box = $id('dbMoveState');
-  if (box) box.innerHTML = inv.dbMode
-    ? '<span class="badge bg-success-subtle text-success-emphasis border"><i class="fa-solid fa-database me-1"></i>Receivables are in the database</span> The sheet keeps the two tabs only for mailing.'
-    : '<span class="badge bg-warning-subtle text-warning-emphasis border"><i class="fa-solid fa-table me-1"></i>Receivables still read from the sheet</span>';
-  $id('dbMoveBtn').classList.toggle('d-none', inv.dbMode);
 }
 
-async function moveToDatabase() {
-  if (!confirm('Copy the sheet\'s Invoice Extracts and RequestInvoice tabs into the database and switch Receivables to it?\n\nDo this right after pasting and deploying the new script.')) return;
-  if (await invPost({ action: 'importSheet' }, 'Moved')) { inv.rows = []; loadData(); }
-}
 async function resyncSheet() { if (await invPost({ action: 'resync' }, 'Synced')) loadRows(); }
 async function syncMail() { if (await invPost({ action: 'syncMail' }, 'Checked')) { loadRows(); loadData(); } }
 const QUEUE_MODES = {
@@ -145,7 +109,7 @@ const QUEUE_MODES = {
 };
 async function setQueueMode(sel) {
   const mode = sel.value;
-  if (mode === 'app' && !confirm('Switch sending to the queue?\n\nPaste and deploy the latest script first (Automator Settings). From the next hourly run, Finance Team requests and reminders go out from the app\'s data, not the sheet.')) { toggleQueue(true); return; }
+  if (mode === 'app' && !confirm('Switch sending to the queue?\n\nPaste and deploy the latest script first (Settings, Receivables). From the next hourly run, Finance Team requests and reminders go out from the app\'s data, not the sheet.')) { toggleQueue(true); return; }
   await invPost({ action: 'queueMode', mode }, 'Saved');
   toggleQueue(true);
 }
@@ -201,26 +165,6 @@ async function toggleQueue(force) {
       </div>${queueCompare(d)}</div>`;
   } catch (e) {
     box.innerHTML = `<div class="filter-card p-3 small text-danger">${esc(e.message)}</div>`;
-  }
-}
-
-async function compareDashboard() {
-  const done = busy('Reading both…');
-  try {
-    const res = await fetch('/api/receivables?compare=1', { cache: 'no-store' });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Could not compare');
-    const rows = [['Total revenue', 'total', 'count'], ['Received', 'received', 'countReceived'], ['Receivables', 'pending', 'countPending'], ['Upcoming (excl. GST)', 'upcoming', 'countUpcoming']];
-    $id('compareOut').innerHTML = `<table class="table table-sm small mb-1 mt-2"><thead><tr><th></th><th class="text-end">Database</th><th class="text-end">Sheet dashboard</th><th></th></tr></thead><tbody>`
-      + rows.map(([label, k, c]) => {
-        const same = data.sheet && Math.abs(data.db[k] - data.sheet[k]) < 0.01 && data.db[c] === data.sheet[c];
-        return `<tr><td>${label}</td><td class="text-end">${formatINR(data.db[k])} (${data.db[c]})</td><td class="text-end">${data.sheet ? `${formatINR(data.sheet[k])} (${data.sheet[c]})` : '–'}</td>
-          <td>${data.sheet ? (same ? '<i class="fa-solid fa-check text-success" title="Same"></i>' : '<i class="fa-solid fa-not-equal text-danger" title="Different"></i>') : ''}</td></tr>`;
-      }).join('') + '</tbody></table>' + (data.sheetError ? `<div class="text-danger small">Sheet dashboard: ${esc(data.sheetError)}</div>` : '');
-  } catch (e) {
-    toast(e.message, false);
-  } finally {
-    done();
   }
 }
 
@@ -626,7 +570,7 @@ function renderDrafts() {
 function renderClients() {
   const list = inv.clients.filter((c) => matches('clientSearch', c.name, c.emails, c.contact, c.active === false ? 'inactive' : c.onHold ? 'on hold' : 'active'));
   $id('clientsTable').innerHTML = !inv.clients.length
-    ? '<tr><td class="text-muted py-4 text-center">No clients yet. The admin can import them from the sheet (Automator Settings).</td></tr>'
+    ? '<tr><td class="text-muted py-4 text-center">No clients yet. The admin can import them from the sheet (Settings, Receivables).</td></tr>'
     : !list.length ? '<tr><td class="text-muted py-4 text-center">No clients match your search.</td></tr>'
     : `<thead class="bg-light"><tr><th>Client</th><th>Emails</th><th>Contact</th><th>Status</th><th></th></tr></thead><tbody>`
       + list.map((c) => `<tr>
@@ -656,44 +600,3 @@ async function saveClient(e) {
   if (ok) { modal('clientModal').hide(); renderClients(); }
 }
 
-/* ---------- Settings ---------- */
-
-function fillConfig() {
-  const c = inv.config;
-  $id('cfgFinance').value = c.financeEmails;
-  $id('cfgDays').value = c.requestDaysBefore;
-  $id('cfgTime').value = c.requestTime;
-  $id('cfgTypes').value = c.invoiceTypes.join(', ');
-  $id('cfgIntervals').value = c.reminderIntervals.join(', ');
-  TEMPLATES.forEach((t) => ($id(`cfg-${t.key}`).value = c[t.key] || ''));
-}
-
-async function saveConfig(e) {
-  e.preventDefault();
-  const config = {
-    financeEmails: $id('cfgFinance').value, requestDaysBefore: Number($id('cfgDays').value), requestTime: $id('cfgTime').value,
-    invoiceTypes: $id('cfgTypes').value, reminderIntervals: $id('cfgIntervals').value,
-    ...Object.fromEntries(TEMPLATES.map((t) => [t.key, $id(`cfg-${t.key}`).value])),
-  };
-  if (await invPost({ action: 'config', config }, 'Settings saved')) fillConfig();
-}
-
-function previewTemplate(key) {
-  const html = Object.entries(SAMPLE).reduce((s, [k, v]) => s.split(`{{${k}}}`).join(esc(v)), $id(`cfg-${key}`).value || '<p>(empty template)</p>');
-  $id('previewFrame').srcdoc = html; // sandboxed: no scripts run
-  modal('previewModal').show();
-}
-
-async function saveScript(e) {
-  e.preventDefault();
-  if (await invPost({ action: 'script', script: $id('cfgScript').value }, 'Sheet link saved')) inv.rows = [];
-}
-
-async function importSheet() {
-  if (!confirm('Copy the sheet\'s Config and ClientList tabs into the webapp? Settings here are replaced; clients already here are kept.')) return;
-  if (await invPost({ action: 'import' }, 'Imported')) { renderClients(); fillConfig(); }
-}
-
-function copyCode() {
-  navigator.clipboard.writeText($id('scriptCode').value).then(() => toast('Code copied'), () => toast('Select the code and copy it', false));
-}
