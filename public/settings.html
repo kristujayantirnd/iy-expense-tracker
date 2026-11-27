@@ -242,6 +242,56 @@
       </form>
     </section>
 
+    <!-- REMINDERS (invoice submission) -->
+    <section id="s-reminders" class="space-y-4" hidden>
+      <form onsubmit="saveReminders(event)" class="card p-4 space-y-3">
+        <h2 class="text-lg font-semibold text-slate-100">Invoice submission reminders</h2>
+        <p class="text-sm text-slate-300">Emails people who haven't submitted this month's <b>salary invoice</b>, or who have an invoice <b>returned to them for changes</b> (salary or reimbursement) that they haven't resubmitted. Sent from notifications@ at about 9 AM India time. People who have nothing pending get nothing.</p>
+        <label class="flex items-center gap-2 text-sm text-slate-200"><input id="rmOn" type="checkbox"> <b>Send reminders automatically</b></label>
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div><label class="lbl" for="rmFirst">First reminder on day</label><input id="rmFirst" type="number" min="1" max="31" class="inp" required></div>
+          <div><label class="lbl" for="rmFollow">Follow-ups on days (comma-separated; a short month uses its last day)</label><input id="rmFollow" class="inp" placeholder="29, 30"></div>
+        </div>
+        <p class="text-xs text-slate-400">In the emails you can use <code>{{Name}}</code> (first name), <code>{{Month}}</code>, <code>{{DueDate}}</code> (the first reminder day), <code>{{Pending}}</code> (what they still owe, one per line) and <code>{{Link}}</code> (the Invoicing page).</p>
+        <div class="grid lg:grid-cols-2 gap-4">
+          <div class="space-y-2"><h3 class="text-sm font-semibold text-slate-100">First reminder</h3>
+            <div><label class="lbl" for="rmSubject">Subject</label><input id="rmSubject" maxlength="200" class="inp" required></div>
+            <div><label class="lbl" for="rmBody">Email</label><textarea id="rmBody" rows="12" maxlength="5000" class="inp" required></textarea></div>
+            <button type="button" class="btn" onclick="previewReminder(false)"><i class="fa-regular fa-eye"></i>Preview</button></div>
+          <div class="space-y-2"><h3 class="text-sm font-semibold text-slate-100">Follow-up (to those still pending)</h3>
+            <div><label class="lbl" for="rmFSubject">Subject</label><input id="rmFSubject" maxlength="200" class="inp" required></div>
+            <div><label class="lbl" for="rmFBody">Email</label><textarea id="rmFBody" rows="12" maxlength="5000" class="inp" required></textarea></div>
+            <button type="button" class="btn" onclick="previewReminder(true)"><i class="fa-regular fa-eye"></i>Preview</button></div>
+        </div>
+        <div><h3 class="text-sm font-semibold text-slate-100 mb-1">Who gets reminders</h3>
+          <p class="text-xs text-slate-400 mb-2">Everyone with a salary on an active login. Untick anyone who should never be reminded.</p>
+          <div id="rmPeople" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-1"></div></div>
+        <div><button id="rmSave" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save reminder settings</button></div>
+      </form>
+      <div class="card p-4 space-y-3">
+        <div class="flex flex-wrap justify-between items-end gap-2">
+          <div><h2 class="text-lg font-semibold text-slate-100">Pending this month · send now</h2>
+            <p class="text-xs text-slate-400">Tick who to remind and send straight away (whether or not automatic reminders are on).</p></div>
+          <div><label class="lbl" for="rmMonth">Month</label><input id="rmMonth" type="month" class="inp" onchange="loadReminders()"></div>
+        </div>
+        <div class="overflow-x-auto"><table class="w-full"><thead><tr><th class="th w-8"><input type="checkbox" id="rmAll" aria-label="Tick everyone pending" onchange="document.querySelectorAll('.rmPick:not(:disabled)').forEach((c) => (c.checked = this.checked))"></th>
+          <th class="th">Person</th><th class="th">Still pending</th><th class="th">Reminders this month</th></tr></thead><tbody id="rmBody2"></tbody></table></div>
+        <div class="flex flex-wrap gap-2"><button type="button" id="rmSend1" class="btn-primary" onclick="sendReminders(false)"><i class="fa-solid fa-paper-plane"></i>Send first reminder</button>
+          <button type="button" id="rmSend2" class="btn" onclick="sendReminders(true)"><i class="fa-solid fa-paper-plane"></i>Send follow-up</button></div>
+      </div>
+    </section>
+
+    <!-- DOCUMENTS (preset folders) -->
+    <section id="s-documents" class="space-y-4" hidden>
+      <form onsubmit="savePresets(event)" class="card p-4 space-y-3">
+        <h2 class="text-lg font-semibold text-slate-100">Preset document folders</h2>
+        <p class="text-sm text-slate-300">These folders are created inside each person's own Drive documents folder (People → My documents) the next time it is opened, and are offered first when uploading. People can add their own folders too. Removing a name here doesn't delete any folder in Drive.</p>
+        <div id="presetRows" class="space-y-2"></div>
+        <div class="flex gap-2"><button type="button" class="btn" onclick="addPreset('')"><i class="fa-solid fa-plus"></i>Add a folder</button>
+          <button id="presetSave" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save preset folders</button></div>
+      </form>
+    </section>
+
     <!-- EMAIL -->
     <section id="s-email" class="space-y-4" hidden>
       <form onsubmit="saveMail(event)" class="card p-4 space-y-3">
@@ -337,7 +387,7 @@
 
     function tabList() {
       return isAdmin()
-        ? [['company', 'Company'], ['invoicing', 'Invoicing'], ['receivables', 'Receivables'], ['projects', 'Project Tracker'], ['leave', 'Leave'], ['email', 'Email']]
+        ? [['company', 'Company'], ['invoicing', 'Invoicing'], ['receivables', 'Receivables'], ['projects', 'Project Tracker'], ['leave', 'Leave'], ['reminders', 'Reminders'], ['documents', 'Documents'], ['email', 'Email']]
         : [['receivables', 'Receivables']]; // Finance Admin
     }
     function render() {
@@ -345,7 +395,7 @@
       if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
       $('tabs').innerHTML = tabs.map(([k, l]) => `<button role="tab" class="tab" aria-selected="${k === tab}" onclick="showTab('${k}')">${l}</button>`).join('');
       document.querySelectorAll('main > section').forEach((el) => { el.hidden = el.id !== 's-' + tab; });
-      if (!loaded[tab]) { loaded[tab] = true; ({ company: loadCompany, invoicing: loadInvoicing, receivables: loadReceivables, projects: loadPtOwners, leave: loadLeave, email: loadMail })[tab](); }
+      if (!loaded[tab]) { loaded[tab] = true; ({ company: loadCompany, invoicing: loadInvoicing, receivables: loadReceivables, projects: loadPtOwners, leave: loadLeave, reminders: loadReminders, documents: loadPresets, email: loadMail })[tab](); }
     }
     function showTab(k) { tab = k; history.replaceState(null, '', '/settings.html?tab=' + k); render(); }
 
@@ -600,6 +650,80 @@ function doGet(e) {
       const personal = { enabled: $('peopleCals').checked, titles: $('peopleTitles').checked };
       await save('/api/people', { action: 'leaveSettings', allowances, calendars, personal, calendar: { enabled: $('calOn').checked, calendarId: $('calId').value.trim() } }, 'Leave settings saved');
       $('leaveSave').disabled = false;
+    }
+
+    // REMINDERS
+    let R = null;
+    async function loadReminders() {
+      try {
+        R = await call('/api/people?reminders=' + ($('rmMonth').value || ''));
+        const c = R.cfg;
+        $('rmMonth').value = R.month;
+        if (!loaded.rmForm) {
+          loaded.rmForm = true;
+          $('rmOn').checked = c.enabled; $('rmFirst').value = c.firstDay; $('rmFollow').value = c.followDays.join(', ');
+          $('rmSubject').value = c.subject; $('rmBody').value = c.body; $('rmFSubject').value = c.followSubject; $('rmFBody').value = c.followBody;
+          $('rmPeople').innerHTML = R.people.map((p) => `<label class="flex items-center gap-2 text-sm text-slate-200"><input type="checkbox" class="rmWho" value="${p.id}" ${p.skipped ? '' : 'checked'}> ${esc(p.name)}</label>`).join('');
+        }
+        const when = (t) => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+        $('rmBody2').innerHTML = R.people.map((p) => `<tr class="${p.pending.length ? '' : 'opacity-50'}">
+          <td class="td"><input type="checkbox" class="rmPick" value="${p.id}" aria-label="Remind ${esc(p.name)}" ${p.pending.length ? (p.skipped ? '' : 'checked') : 'disabled'}></td>
+          <td class="td font-semibold">${esc(p.name)}<div class="text-[11px] text-slate-500 font-normal">${esc(p.email)}${p.skipped ? ' · not reminded automatically' : ''}</div></td>
+          <td class="td text-sm">${p.pending.length ? p.pending.map(esc).join('<br>') : '<span class="text-emerald-700">Nothing pending</span>'}</td>
+          <td class="td text-xs whitespace-nowrap">${p.log.map((l) => `${when(l.at)}${l.manual ? ' (sent by hand)' : ''}${l.ok === false ? ` <span class="text-red-700" title="${esc(l.error)}">not sent</span>` : ''}`).join('<br>') || '—'}</td></tr>`).join('')
+          || '<tr><td class="td text-slate-500" colspan="4">Nobody with a salary that month.</td></tr>';
+        $('rmAll').checked = false;
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    function reminderBody() {
+      return { enabled: $('rmOn').checked, firstDay: $('rmFirst').value, followDays: $('rmFollow').value.split(/[,\s]+/).filter(Boolean),
+        subject: $('rmSubject').value, body: $('rmBody').value, followSubject: $('rmFSubject').value, followBody: $('rmFBody').value,
+        skip: [...document.querySelectorAll('.rmWho')].filter((c) => !c.checked).map((c) => Number(c.value)) };
+    }
+    async function saveReminders(e) {
+      e.preventDefault();
+      $('rmSave').disabled = true;
+      if (await save('/api/people', { action: 'reminderSettings', ...reminderBody() }, 'Reminder settings saved')) loadReminders();
+      $('rmSave').disabled = false;
+    }
+    // Preview with the text as typed (saved or not), for the first person pending (or a sample)
+    function previewReminder(follow) {
+      const c = reminderBody();
+      const p = R.people.find((x) => x.pending.length) || { name: 'Sample Person', pending: ['Salary invoice for this month'] };
+      const month = new Date(R.month + '-01T00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+      const v = { Name: p.name.split(' ')[0], Month: month, DueDate: `${c.firstDay} ${month}`, Pending: p.pending.map((x) => '• ' + x).join('\n'), Link: location.origin + '/payouts.html' };
+      const put = (t, html) => Object.keys(v).reduce((o, k) => o.split('{{' + k + '}}').join(html ? esc(v[k]).replace(/\n/g, '<br>') : v[k]), html ? esc(t).replace(/\n/g, '<br>') : t);
+      const subject = put(follow ? c.followSubject : c.subject, false);
+      const body = put(follow ? c.followBody : c.body, true).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>');
+      $('previewFrame').srcdoc = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;padding:12px"><p style="color:#6a7282">To: ${esc(p.email || 'their email')}<br>Subject: <b style="color:#1a1a1a">${esc(subject)}</b></p><hr>${body}</div>`;
+      $('previewModal').classList.remove('hidden');
+    }
+    async function sendReminders(follow) {
+      const ids = [...document.querySelectorAll('.rmPick:checked')].map((c) => Number(c.value));
+      if (!ids.length) return toast('Tick who to remind', 'error');
+      if (!confirm(`Send the ${follow ? 'follow-up' : 'first reminder'} to ${ids.length} ${ids.length === 1 ? 'person' : 'people'} now? It uses the saved email text.`)) return;
+      $('rmSend1').disabled = $('rmSend2').disabled = true;
+      await save('/api/people', { action: 'sendReminders', month: $('rmMonth').value, follow, ids }, 'Sent');
+      $('rmSend1').disabled = $('rmSend2').disabled = false;
+      loadReminders();
+    }
+
+    // DOCUMENTS (preset folders)
+    function addPreset(name) {
+      const row = document.createElement('div');
+      row.className = 'flex gap-2';
+      row.innerHTML = `<label class="sr-only">Folder name</label><input maxlength="80" class="inp" placeholder="Folder name" value="${esc(name)}">
+        <button type="button" class="btn" aria-label="Remove" onclick="this.parentElement.remove()"><i class="fa-solid fa-xmark"></i></button>`;
+      $('presetRows').appendChild(row);
+    }
+    async function loadPresets() {
+      try { const s = await call('/api/people'); $('presetRows').innerHTML = ''; s.docPresets.forEach(addPreset); } catch (e) { toast(e.message, 'error'); }
+    }
+    async function savePresets(e) {
+      e.preventDefault();
+      $('presetSave').disabled = true;
+      await save('/api/people', { action: 'docPresets', names: [...document.querySelectorAll('#presetRows input')].map((i) => i.value.trim()).filter(Boolean) }, 'Saved');
+      $('presetSave').disabled = false;
     }
 
     // EMAIL (People's leave emails)

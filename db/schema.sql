@@ -463,3 +463,17 @@ create table if not exists invite_dismissals (
   dismissed_at timestamptz not null default now(),
   primary key (user_id, event_key)
 );
+
+-- Invoice submission reminders sent (Settings, Reminders). A daily run sends at most once per person per day.
+create table if not exists invoice_reminder_log (
+  id serial primary key,
+  user_id int not null references users(id) on delete cascade,
+  month text not null,            -- YYYY-MM the reminder was about
+  day date not null,              -- India date it was sent
+  manual boolean not null default false,
+  sent_by int references users(id) on delete set null,
+  ok boolean,
+  error text not null default '',
+  sent_at timestamptz not null default now()
+);
+create unique index if not exists invoice_reminder_daily on invoice_reminder_log (user_id, day) where not manual;

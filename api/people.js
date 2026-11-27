@@ -1,6 +1,9 @@
 // People: team directory, leave calendar, company holidays, onboarding / exit checklists, personal documents.
 // GET               -> page state (what this person may see)
-// GET ?docs=<user>  -> the files in that person's Google Drive documents folder (their own, or an admin)
+// GET ?docs=<user>&in=<folder id> -> the folders and files in that person's Google Drive documents folder, or a
+//                       folder inside it (their own, or an admin); the preset folders are created on first look
+// GET ?reminders=YYYY-MM -> (admin) invoice reminder settings and who still owes invoices that month
+// GET ?cron=reminders -> the daily invoice reminder run (Vercel Cron, CRON_SECRET)
 // GET ?events=YYYY-MM -> that month's events of the organisation calendars (Settings, Leave), via the notifications script
 // GET ?busy=1&users=1,2&date=YYYY-MM-DD -> those people's busy times that day (calendar events and approved leave)
 // GET ?invites=1     -> invitations from outside the organisation in the next 60 days (admin: everyone's; others: their
@@ -18,6 +21,8 @@ import { sql, requireUser, ptAccess, notifyToken } from './_lib.js';
 import { script } from './client-invoices.js';
 import { PT_URL } from './project-tracker.js';
 import { saInfo, saKeyProblem, answerInvitation, testAccess } from './_google.js';
+import { reminderCfg, saveReminderCfg, defaulters, sendReminders, dueToday, reminderMail } from './_reminders.js';
+import { istNow } from './_mailqueue.js';
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const MAIL_FROM = 'notifications@invincibleyou.world';
@@ -85,7 +90,7 @@ async function readState(db, me) {
   ]);
   return {
     me: { id: me.id, name: me.name || me.email, email: me.email, role: me.role, extraRoles: me.extra_roles, ptLinked: ptAccess(ptLink, me.extra_roles), approver: approver(me), calendarPrefs: prefs?.calendar_prefs ?? null },
-    people, leaves, holidays, checklists, kinds: KINDS, allowances: await allowances(db),
+    people, leaves, holidays, checklists, kinds: KINDS, allowances: await allowances(db), docPresets: await docPresets(db),
     orgCalendars: (await orgCalendars(db)).map(({ label, color }) => ({ label, color })), personalCalendars: (await personalCalendars(db)).enabled,
     notify: admin ? { script: await notifyUrl(db), key: notifyToken(), calendar: await calendarCfg(db), calendars: await orgCalendars(db), personal: await personalCalendars(db), google: saInfo() } : undefined,
   };
@@ -127,6 +132,21 @@ async function mail(db, job) {
     return `The email was not sent: ${e.message}`;
   }
 }
+
+// Several emails in one go (invoice reminders): one result per job, in order.
+async function mailMany(db, jobs) {
+  const url = await notifyUrl(db);
+  const payload = { action: 'sendJobs', jobs: jobs.map((j) => ({ from: MAIL_FROM, ...j })) };
+  return (url ? await notifyScript(url, payload) : await script(db, payload)).results || [];
+}
+
+// Folders every person's documents folder gets (Settings, Documents).
+const DEFAULT_PRESETS = ['Identity', 'Bank & tax', 'Education', 'Employment', 'Payslips & invoices', 'Other'];
+async function docPresets(db) {
+  const [r] = await db`select value from settings where key = 'docPresets'`;
+  try { return r ? JSON.parse(r.value) : DEFAULT_PRESETS; } catch { return DEFAULT_PRESETS; }
+}
+const folderName = (v) => text(v, 80, true).replace(/[\\/:*?"<>|]/g, '-');
 
 function leaveHtml(who, l, extra, link) {
   const dates = l.start === l.end ? fmt(l.start) : `${fmt(l.start)} to ${fmt(l.end)}`;
@@ -659,6 +679,35 @@ async function act(db, me, b) {
       await db`update users set docs_folder = ${folder} where id = ${uid}`;
       return folder ? `Saved. Documents go into the Drive folder "${name}".` : 'Folder removed.';
     }
+    case 'docPresets': {
+      adminOnly(me);
+      const names = [...new Set((Array.isArray(b.names) ? b.names : []).map((n) => String(n ?? '').trim()).filter(Boolean).map(folderName))].slice(0, 30);
+      await db`insert into settings (key, value) values ('docPresets', ${JSON.stringify(names)}) on conflict (key) do update set value = excluded.value`;
+      return 'Preset folders saved. Each person gets them the next time their documents are opened.';
+    }
+    case 'docMkdir': {
+      const folder = await folderOf(db, ownerOf(me, b.userId));
+      const r = await drive(db, { op: 'mkdir', folderId: folder, in: b.in ? text(b.in, 200) : '', name: folderName(b.name) });
+      return `Folder "${r.name}" ${r.existed ? 'already exists' : 'created'}`;
+    }
+    case 'docMove': {
+      const folder = await folderOf(db, ownerOf(me, b.userId));
+      const r = await drive(db, { op: 'move', folderId: folder, fileId: text(b.fileId, 200, true), to: b.to ? text(b.to, 200) : '' });
+      return `Moved to ${r.to}`;
+    }
+    case 'reminderSettings':
+      adminOnly(me);
+      await saveReminderCfg(db, b, Bad);
+      return 'Reminder settings saved';
+    case 'sendReminders': {
+      adminOnly(me);
+      const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(b.month) ? b.month : istNow().date.slice(0, 7);
+      const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Number.isInteger);
+      if (!ids.length) throw new Bad('Tick who to remind');
+      const r = await sendReminders(db, { month, follow: Boolean(b.follow), ids, manual: true, by: me.id, today: istNow().date, origin: b.origin, send: (jobs) => mailMany(db, jobs) });
+      if (!r.sent && !r.failed.length) return 'Nobody ticked has anything pending for that month';
+      return `${r.sent} reminder${r.sent === 1 ? '' : 's'} sent${r.failed.length ? `. Not sent: ${r.failed.join('; ')}` : ''}`;
+    }
     case 'uploadDoc': {
       const folder = await folderOf(db, ownerOf(me, b.userId));
       const title = text(b.title, 120, true).replace(/[\\/:*?"<>|]/g, '-');
@@ -669,8 +718,8 @@ async function act(db, me, b) {
       const type = docType(buf);
       if (!type) throw new Bad('Upload a PDF, JPEG or PNG');
       const ext = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }[type];
-      await drive(db, { op: 'upload', folderId: folder, name: `${title}.${ext}`, mime: type, data });
-      return;
+      const r = await drive(db, { op: 'upload', folderId: folder, in: b.in ? text(b.in, 200) : '', preset: b.preset ? folderName(b.preset) : '', name: `${title}.${ext}`, mime: type, data });
+      return { uploaded: { name: `${title}.${ext}`, url: r.url, folder: r.folder } };
     }
     case 'deleteDoc': {
       const folder = await folderOf(db, ownerOf(me, b.userId));
@@ -688,7 +737,21 @@ async function startChecklist(db, userId, kind) {
            on conflict (user_id, kind) do nothing`;
 }
 
+// The daily invoice reminder run (vercel.json crons, about 9 AM India time).
+async function reminderRun(db, origin) {
+  const cfg = await reminderCfg(db);
+  const today = istNow().date;
+  const due = cfg.enabled ? dueToday(cfg, today) : '';
+  if (!due) return { due: 'none', today };
+  return { due, today, ...(await sendReminders(db, { month: today.slice(0, 7), follow: due === 'follow', ids: null, manual: false, by: null, today, origin, send: (jobs) => mailMany(db, jobs) })) };
+}
+
 export default async function handler(req, res) {
+  if (req.query?.cron) {
+    if (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return res.status(401).json({ error: 'Not allowed' });
+    try { return res.status(200).json(await reminderRun(sql(), `https://${req.headers['x-forwarded-host'] || req.headers.host}`)); }
+    catch (e) { console.error(e); return res.status(500).json({ error: e.message }); }
+  }
   const me = await requireUser(req, res, ['admin', 'management', 'employee']);
   if (!me) return;
   const db = sql();
@@ -696,7 +759,8 @@ export default async function handler(req, res) {
     // The files in someone's folder (their own, or anyone's for an admin), read live from Drive.
     if (req.method === 'GET' && req.query.docs) {
       const folder = await folderOf(db, ownerOf(me, req.query.docs));
-      return res.status(200).json(await drive(db, { op: 'list', folderId: folder }));
+      const inside = req.query.in ? text(req.query.in, 200) : '';
+      return res.status(200).json(await drive(db, { op: 'list', folderId: folder, in: inside, ensure: inside ? [] : await docPresets(db) }));
     }
     if (req.method === 'GET' && req.query.busy) {
       const d = date(req.query.date);
@@ -704,6 +768,16 @@ export default async function handler(req, res) {
       const [s0, e0] = req.query.start ? [at(d, time(req.query.start)), at(d, time(req.query.end))] : [0, 0];
       return res.status(200).json({ people: people.map((p) => ({ id: p.id, name: p.name })), errors,
         busy: busy.sort((a, b) => a.start - b.start).map((x) => ({ ...show(x), clash: x.start < e0 && x.end > s0 })) });
+    }
+    if (req.method === 'GET' && req.query.reminders) {
+      adminOnly(me);
+      const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(req.query.reminders) ? req.query.reminders : istNow().date.slice(0, 7);
+      const cfg = await reminderCfg(db);
+      const people = await defaulters(db, month, cfg);
+      const sample = people.find((p) => p.pending.length) || { name: 'Sample Person', email: '', pending: [`Salary invoice for this month`] };
+      const origin = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
+      return res.status(200).json({ month, cfg, people, today: istNow().date, cron: Boolean(process.env.CRON_SECRET),
+        preview: { first: reminderMail(cfg, month, sample, false, origin), follow: reminderMail(cfg, month, sample, true, origin) } });
     }
     if (req.method === 'GET' && req.query.invites) return res.status(200).json(await invitesFor(db, me));
     if (req.method === 'GET' && req.query.ptprojects) {
@@ -717,12 +791,13 @@ export default async function handler(req, res) {
     }
     if (req.method === 'GET') return res.status(200).json(await readState(db, me));
     if (req.method === 'POST') {
-      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'calendarPrefs', 'blockSlot', 'answerInvite', 'dismissInvite', 'docsFolder', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
+      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'calendarPrefs', 'blockSlot', 'answerInvite', 'dismissInvite', 'docsFolder', 'uploadDoc', 'deleteDoc', 'docMkdir', 'docMove'].includes(req.body?.action)) {
         return res.status(403).json({ error: 'Only an admin can do this' });
       }
       const origin = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
       const notice = await act(db, me, { ...req.body, origin });
-      return res.status(200).json({ ...(await readState(db, me)), notice: notice || '' });
+      const extra = notice && typeof notice === 'object' ? notice : { notice: notice || '' };
+      return res.status(200).json({ ...(await readState(db, me)), notice: '', ...extra });
     }
     res.status(405).json({ error: 'Method not allowed' });
   } catch (e) {

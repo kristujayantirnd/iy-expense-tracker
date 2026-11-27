@@ -233,14 +233,20 @@
           <a id="folderOpen" class="btn hidden" target="_blank" rel="noopener"><i class="fa-brands fa-google-drive"></i>Open in Drive</a>
         </div>
       </form>
-      <form id="docForm" class="card p-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] items-end" onsubmit="uploadDoc(event)">
-        <div><label class="lbl" for="docTitle">Document name *</label><input id="docTitle" required maxlength="120" placeholder="e.g. PAN card" class="inp"></div>
-        <div><label class="lbl" for="docFile">File (PDF, JPEG or PNG, 10 MB) *</label><input id="docFile" type="file" required accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" class="inp"></div>
-        <button id="docSave" class="btn-primary justify-center"><i class="fa-solid fa-upload"></i> Upload to Drive</button>
+      <form id="docForm" class="card p-4 space-y-3" onsubmit="uploadDoc(event)">
+        <div class="flex flex-wrap justify-between items-center gap-2"><h2 class="text-base font-semibold text-slate-100">Upload a document</h2>
+          <button type="button" id="docBrowse" class="btn" onclick="openDocBrowser()"><i class="fa-regular fa-folder-open"></i>Browse &amp; organise folders</button></div>
+        <div class="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] items-end">
+          <div><label class="lbl" for="docTitle">Document name *</label><input id="docTitle" required maxlength="120" placeholder="e.g. PAN card" class="inp"></div>
+          <div><label class="lbl" for="docTo">Folder *</label><select id="docTo" class="inp"></select></div>
+          <div><label class="lbl" for="docFile">File (PDF, JPEG or PNG, 10 MB) *</label><input id="docFile" type="file" required accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" class="inp"></div>
+          <button id="docSave" class="btn-primary justify-center"><i class="fa-solid fa-upload"></i> Upload to Drive</button>
+        </div>
+        <div id="docDone" class="hidden text-sm rounded-lg bg-emerald-50 border border-emerald-200 p-2 flex flex-wrap items-center gap-2"></div>
       </form>
-      <div class="card overflow-x-auto">
-        <table class="w-full"><thead><tr><th class="th">Document</th><th class="th">Updated</th><th class="th">Size</th><th class="th"></th></tr></thead>
-        <tbody id="docBody"></tbody></table>
+      <div class="card p-4">
+        <h2 class="text-base font-semibold text-slate-100 mb-2">Folders</h2>
+        <div id="docFolders" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"></div>
       </div>
       <p class="text-[11px] text-slate-400">The list is read from the Drive folder, so files added in Drive directly show here too. Only the person, admins and whoever the folder is shared with can see them.</p>
     </section>
@@ -296,6 +302,28 @@
   </main>
 
   <!-- MODAL: PROJECT TRACKER TASK FOR A BLOCKED SLOT -->
+  <!-- DOCUMENTS: browse and organise the Drive folder -->
+  <div id="docModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeModal('docModal')">
+    <div class="card w-full max-w-4xl p-4 flex flex-col gap-3 max-h-[88vh]" role="dialog" aria-modal="true" aria-labelledby="docModalTitle">
+      <div class="flex justify-between items-center gap-2">
+        <h3 id="docModalTitle" class="text-lg font-semibold text-slate-100">Documents in Google Drive</h3>
+        <button type="button" onclick="closeModal('docModal')" aria-label="Close" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button>
+      </div>
+      <nav id="docPath" class="text-sm flex flex-wrap items-center gap-1" aria-label="Folder path"></nav>
+      <form class="flex flex-wrap gap-2" onsubmit="newFolder(event)">
+        <label for="newFolderName" class="sr-only">New folder name</label>
+        <input id="newFolderName" required maxlength="80" placeholder="New folder name" class="inp !w-auto flex-1 min-w-[12rem]">
+        <button class="btn"><i class="fa-solid fa-folder-plus"></i>Create folder here</button>
+        <a id="docOpenHere" class="btn" target="_blank" rel="noopener"><i class="fa-brands fa-google-drive"></i>Open in Drive</a>
+      </form>
+      <div class="overflow-auto flex-1 border border-slate-700 rounded-xl">
+        <table class="w-full"><thead><tr><th class="th">Name</th><th class="th">Updated</th><th class="th">Size</th><th class="th">Move to</th><th class="th"></th></tr></thead>
+        <tbody id="docBody"></tbody></table>
+      </div>
+      <p class="text-[11px] text-slate-400">Read live from the Drive folder, so changes made in Drive directly show here too. To rename or delete a folder, use <b>Open in Drive</b>.</p>
+    </div>
+  </div>
+
   <div id="ptModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4">
     <form onsubmit="ptConfirm(event)" class="card w-full max-w-3xl p-5 space-y-3 max-h-[92vh] overflow-y-auto">
       <div class="flex justify-between items-center"><h3 class="text-lg font-semibold text-slate-100">Put this slot on a Project Tracker task</h3>
@@ -1035,6 +1063,11 @@
     // DOCUMENTS
     const docsWho = () => (isAdmin() ? Number($('docWho').value) : S.me.id);
     let docsReq = 0;
+    let docTree = [];        // every folder in the documents folder: [{ id, path }]
+    let docIn = '';
+    let browseReq = 0;          // the folder open in the browser ('' = the documents folder itself)
+    const docSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+    function copyLink(url) { navigator.clipboard.writeText(url).then(() => toast('Link copied', 'success'), () => prompt('Copy the link', url)); }
     async function renderDocs() {
       $('docWhoWrap').hidden = !isAdmin();
       const pick = $('docWho');
@@ -1048,20 +1081,64 @@
       $('folderOpen').classList.toggle('hidden', !folder);
       $('folderOpen').href = folder ? `https://drive.google.com/drive/folders/${folder}` : '#';
       $('docForm').classList.toggle('opacity-50', !folder);
-      $('docSave').disabled = !folder;
-      if (!folder) { $('docBody').innerHTML = '<tr><td class="td text-slate-500" colspan="4">Add the Drive folder above first.</td></tr>'; return; }
-      $('docBody').innerHTML = '<tr><td class="td text-slate-500" colspan="4">Reading the Drive folder…</td></tr>';
+      $('docSave').disabled = $('docBrowse').disabled = !folder;
+      if (!folder) { $('docFolders').innerHTML = '<p class="text-sm text-slate-500">Add the Drive folder above first.</p>'; $('docTo').innerHTML = ''; return; }
+      $('docFolders').innerHTML = '<p class="text-sm text-slate-500">Reading the Drive folder…</p>';
       const req = ++docsReq;
       try {
-        const d = await call('/api/people?docs=' + who, 'GET');
+        const d = await call(`/api/people?docs=${who}`, 'GET');
         if (req !== docsReq) return; // a newer request is on its way
-        $('docBody').innerHTML = d.files.map((f) => `<tr><td class="td font-semibold"><a class="text-blue-600 underline" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a></td>
-          <td class="td whitespace-nowrap">${fmt(f.updated)}</td><td class="td whitespace-nowrap">${f.size > 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB'}</td>
-          <td class="td"><button class="text-slate-400 hover:text-red-600" aria-label="Move ${esc(f.name)} to Drive's trash" data-id="${esc(f.id)}" data-name="${esc(f.name)}" onclick="deleteDoc(this.dataset.id, this.dataset.name)"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')
-          || '<tr><td class="td text-slate-500" colspan="4">The folder is empty.</td></tr>';
+        docTree = d.tree || [];
+        const keep = $('docTo').value;
+        // Preset folders first, then the rest, then the documents folder itself
+        const presets = S.docPresets.map((n) => docTree.find((t) => t.path === 'My documents / ' + n)).filter(Boolean);
+        const rest = docTree.filter((t) => !presets.includes(t));
+        $('docTo').innerHTML = (presets.length ? `<optgroup label="Preset folders">${presets.map((t) => `<option value="${esc(t.id)}">${esc(t.path.slice(15))}</option>`).join('')}</optgroup>` : '')
+          + `<optgroup label="All folders">${rest.map((t) => `<option value="${esc(t.id)}">${esc(t.path === 'My documents' ? 'My documents (main folder)' : t.path.slice(15))}</option>`).join('')}</optgroup>`;
+        if (keep && docTree.some((t) => t.id === keep)) $('docTo').value = keep;
+        $('docFolders').innerHTML = d.folders.map((f) => `<button type="button" class="text-left border border-slate-700 rounded-xl p-3 hover:bg-slate-800 flex items-center gap-2" data-id="${esc(f.id)}" onclick="openDocBrowser(this.dataset.id)">
+            <i class="fa-solid fa-folder text-amber-500"></i><span class="font-semibold text-sm text-slate-100 truncate">${esc(f.name)}</span>
+            ${S.docPresets.includes(f.name) ? '<span class="ml-auto text-[10px] uppercase text-slate-500">Preset</span>' : ''}</button>`).join('')
+          + `<button type="button" class="text-left border border-dashed border-slate-700 rounded-xl p-3 hover:bg-slate-800 flex items-center gap-2" onclick="openDocBrowser('')">
+            <i class="fa-regular fa-file-lines text-slate-400"></i><span class="text-sm text-slate-300">Main folder: ${d.files.length} file${d.files.length === 1 ? '' : 's'}</span></button>`;
       } catch (e) {
-        if (req === docsReq) $('docBody').innerHTML = `<tr><td class="td text-red-700" colspan="4">${esc(e.message)}</td></tr>`;
+        if (req === docsReq) $('docFolders').innerHTML = `<p class="text-sm text-red-700">${esc(e.message)}</p>`;
       }
+    }
+    function openDocBrowser(inFolder = '') { docIn = inFolder; openModal('docModal'); loadDocBrowser(); }
+    async function loadDocBrowser() {
+      $('docBody').innerHTML = '<tr><td class="td text-slate-500" colspan="5">Reading the Drive folder…</td></tr>';
+      const req = ++browseReq;
+      try {
+        const d = await call(`/api/people?docs=${docsWho()}${docIn ? '&in=' + encodeURIComponent(docIn) : ''}`, 'GET');
+        if (req !== browseReq) return;
+        docTree = d.tree || docTree;
+        $('docPath').innerHTML = d.path.map((p, i) => i === d.path.length - 1 ? `<b class="text-slate-100">${esc(p.name)}</b>`
+          : `<button type="button" class="text-blue-600 underline" data-id="${esc(i ? p.id : '')}" onclick="docIn = this.dataset.id; loadDocBrowser()">${esc(p.name)}</button><span class="text-slate-500">/</span>`).join(' ');
+        $('docOpenHere').href = d.folder.url;
+        const moveTo = (f) => `<label class="sr-only" for="mv-${esc(f.id)}">Move ${esc(f.name)} to</label><select id="mv-${esc(f.id)}" class="inp !py-1 !text-xs max-w-[12rem]" data-id="${esc(f.id)}" onchange="moveDoc(this)">
+            <option value="">Move to…</option>${docTree.filter((t) => t.id !== d.folder.id).map((t) => `<option value="${esc(t.id)}">${esc(t.path)}</option>`).join('')}</select>`;
+        $('docBody').innerHTML = d.folders.map((f) => `<tr><td class="td font-semibold" colspan="5"><button type="button" class="flex items-center gap-2 hover:text-blue-700" data-id="${esc(f.id)}" onclick="docIn = this.dataset.id; loadDocBrowser()">
+            <i class="fa-solid fa-folder text-amber-500"></i>${esc(f.name)}</button></td></tr>`).join('')
+          + d.files.map((f) => `<tr><td class="td font-semibold"><a class="text-blue-600 underline" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a></td>
+            <td class="td whitespace-nowrap">${fmt(f.updated)}</td><td class="td whitespace-nowrap">${docSize(f.size)}</td><td class="td">${moveTo(f)}</td>
+            <td class="td whitespace-nowrap"><button class="text-slate-400 hover:text-blue-700 mr-3" aria-label="Copy the link to ${esc(f.name)}" title="Copy link" data-url="${esc(f.url)}" onclick="copyLink(this.dataset.url)"><i class="fa-solid fa-link"></i></button>
+              <button class="text-slate-400 hover:text-red-600" aria-label="Move ${esc(f.name)} to Drive's trash" data-id="${esc(f.id)}" data-name="${esc(f.name)}" onclick="deleteDoc(this.dataset.id, this.dataset.name)"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')
+          || '<tr><td class="td text-slate-500" colspan="5">This folder is empty.</td></tr>';
+      } catch (e) {
+        if (req === browseReq) $('docBody').innerHTML = `<tr><td class="td text-red-700" colspan="5">${esc(e.message)}</td></tr>`;
+      }
+    }
+    const refreshDocs = () => { if (!$('docModal').classList.contains('hidden')) loadDocBrowser(); };
+    async function newFolder(e) {
+      e.preventDefault();
+      if (await act({ action: 'docMkdir', userId: isAdmin() ? docsWho() : null, in: docIn, name: $('newFolderName').value })) { $('newFolderName').value = ''; refreshDocs(); }
+    }
+    async function moveDoc(el) {
+      if (!el.value) return;
+      el.disabled = true;
+      if (await act({ action: 'docMove', userId: isAdmin() ? docsWho() : null, fileId: el.dataset.id, to: el.value })) refreshDocs();
+      else { el.disabled = false; el.value = ''; }
     }
     async function saveFolder(e) {
       e.preventDefault();
@@ -1077,11 +1154,22 @@
       $('docSave').disabled = true;
       $('docSave').innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Uploading…';
       const data = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(file); });
-      if (await act({ action: 'uploadDoc', userId: isAdmin() ? docsWho() : null, title: $('docTitle').value, data }, 'Saved to Google Drive')) { $('docTitle').value = ''; $('docFile').value = ''; }
+      if (await act({ action: 'uploadDoc', userId: isAdmin() ? docsWho() : null, title: $('docTitle').value, in: $('docTo').value, data }, 'Saved to Google Drive')) {
+        $('docTitle').value = ''; $('docFile').value = '';
+        const u = S.uploaded;
+        if (u) {
+          $('docDone').classList.remove('hidden');
+          $('docDone').innerHTML = `<i class="fa-solid fa-circle-check text-emerald-700"></i><span>Saved <b>${esc(u.name)}</b> in <b>${esc(u.folder)}</b>:</span>
+            <a class="text-blue-600 underline break-all" href="${esc(u.url)}" target="_blank" rel="noopener">${esc(u.url)}</a>
+            <button type="button" class="btn !py-1" data-url="${esc(u.url)}" onclick="copyLink(this.dataset.url)"><i class="fa-solid fa-copy"></i>Copy link</button>`;
+        }
+      }
       $('docSave').innerHTML = '<i class="fa-solid fa-upload"></i> Upload to Drive';
       $('docSave').disabled = false;
     }
-    function deleteDoc(fileId, name) { if (confirm(`Move "${name}" to Google Drive's trash?`)) act({ action: 'deleteDoc', userId: isAdmin() ? docsWho() : null, fileId }, 'Moved to Drive\'s trash'); }
+    function deleteDoc(fileId, name) {
+      if (confirm(`Move "${name}" to Google Drive's trash?`)) act({ action: 'deleteDoc', userId: isAdmin() ? docsWho() : null, fileId }, 'Moved to Drive\'s trash').then((ok) => ok && refreshDocs());
+    }
 
     // MY PROFILE (moved from Invoicing)
     function fillProfile() {

@@ -160,39 +160,74 @@ function events_(b) {
   }) };
 }
 
-// A person's documents folder: check access, list, upload, or move one of its files to the trash.
+// A person's documents folder (b.folderId) and the folders inside it: check access, list, create a folder, upload,
+// move a file between its folders, or move a file to the trash. Nothing outside that folder is ever touched.
 function drive_(b) {
-  let folder;
-  try { folder = DriveApp.getFolderById(b.folderId); folder.getName(); }
+  let root;
+  try { root = DriveApp.getFolderById(b.folderId); root.getName(); }
   catch (err) { return { error: 'Cannot open that Drive folder. Share it with ' + Session.getEffectiveUser().getEmail() + ' as Editor.' }; }
+  // The folder (root or one inside it) that this request is about
+  const folderIn = function (id) {
+    if (!id || id === root.getId()) return root;
+    const f = DriveApp.getFolderById(id);
+    if (!inside_(f, root.getId())) throw new Error('That folder is not in this documents folder');
+    return f;
+  };
+  const child = function (parent, name, create) {
+    const it = parent.getFoldersByName(name);
+    if (it.hasNext()) return { folder: it.next(), existed: true };
+    return create ? { folder: parent.createFolder(name), existed: false } : null;
+  };
   try {
     if (b.op === 'check') {
       const P = DriveApp.Permission;
-      if ([P.OWNER, P.EDIT, P.ORGANIZER, P.FILE_ORGANIZER].indexOf(folder.getAccess(Session.getEffectiveUser())) === -1) {
+      if ([P.OWNER, P.EDIT, P.ORGANIZER, P.FILE_ORGANIZER].indexOf(root.getAccess(Session.getEffectiveUser())) === -1) {
         return { error: 'The folder is shared as view only. Give ' + Session.getEffectiveUser().getEmail() + ' Editor access.' };
       }
-      return { name: folder.getName() };
+      return { name: root.getName() };
     }
     if (b.op === 'list') {
+      (b.ensure || []).forEach(function (n) { child(root, n, true); }); // preset folders
+      const folder = folderIn(b['in']);
+      const path = [];
+      for (let f = folder, n = 0; f && n < 12; n++) {
+        path.unshift({ id: f.getId(), name: f.getId() === root.getId() ? 'My documents' : f.getName() });
+        if (f.getId() === root.getId()) break;
+        const ps = f.getParents();
+        f = ps.hasNext() ? ps.next() : null;
+      }
+      const folders = [];
+      const fi = folder.getFolders();
+      while (fi.hasNext() && folders.length < 200) { const f = fi.next(); folders.push({ id: f.getId(), name: f.getName(), url: f.getUrl() }); }
+      folders.sort(function (x, y) { return x.name.localeCompare(y.name); });
       const files = [];
       const it = folder.getFiles();
       while (it.hasNext() && files.length < 500) {
         const f = it.next();
         files.push({ id: f.getId(), name: f.getName(), url: f.getUrl(), size: f.getSize(), updated: Utilities.formatDate(f.getLastUpdated(), 'Asia/Kolkata', 'yyyy-MM-dd') });
       }
-      files.sort((x, y) => y.updated.localeCompare(x.updated) || x.name.localeCompare(y.name));
-      return { folder: { name: folder.getName(), url: folder.getUrl() }, files: files };
+      files.sort(function (x, y) { return y.updated.localeCompare(x.updated) || x.name.localeCompare(y.name); });
+      return { folder: { id: folder.getId(), name: path[path.length - 1].name, url: folder.getUrl() }, path: path, folders: folders, files: files, tree: tree_(root) };
+    }
+    if (b.op === 'mkdir') {
+      const r = child(folderIn(b['in']), b.name, true);
+      return { id: r.folder.getId(), name: r.folder.getName(), existed: r.existed };
     }
     if (b.op === 'upload') {
-      const f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(b.data), b.mime, b.name));
-      return { id: f.getId(), url: f.getUrl() };
+      const target = b.preset ? child(root, b.preset, true).folder : folderIn(b['in']);
+      const f = target.createFile(Utilities.newBlob(Utilities.base64Decode(b.data), b.mime, b.name));
+      return { id: f.getId(), url: f.getUrl(), folder: target.getId() === root.getId() ? 'My documents' : target.getName() };
+    }
+    if (b.op === 'move') {
+      const f = DriveApp.getFileById(b.fileId);
+      if (!inside_(f, root.getId())) return { error: 'That file is not in this documents folder' };
+      const to = folderIn(b.to);
+      f.moveTo(to);
+      return { to: to.getId() === root.getId() ? 'My documents' : to.getName() };
     }
     if (b.op === 'delete') {
       const f = DriveApp.getFileById(b.fileId);
-      let inFolder = false;
-      const parents = f.getParents();
-      while (parents.hasNext()) if (parents.next().getId() === folder.getId()) inFolder = true;
-      if (!inFolder) return { error: 'That file is not in this documents folder' };
+      if (!inside_(f, root.getId())) return { error: 'That file is not in this documents folder' };
       f.setTrashed(true);
       return { ok: true };
     }
@@ -200,6 +235,36 @@ function drive_(b) {
   } catch (err) {
     return { error: String(err.message || err) };
   }
+}
+
+// Is this file or folder somewhere inside the folder rootId (up to 10 levels down)?
+function inside_(item, rootId) {
+  let level = [item];
+  for (let depth = 0; depth < 10 && level.length; depth++) {
+    const next = [];
+    for (let i = 0; i < level.length; i++) {
+      let ps;
+      try { ps = level[i].getParents(); } catch (e) { continue; }
+      while (ps.hasNext()) { const p = ps.next(); if (p.getId() === rootId) return true; next.push(p); }
+    }
+    level = next;
+  }
+  return false;
+}
+
+// Every folder inside the documents folder (for "Move to" and the upload folder picker), 4 levels, 300 at most.
+function tree_(root) {
+  const out = [{ id: root.getId(), path: 'My documents' }];
+  const walk = function (f, path, depth) {
+    if (depth > 4 || out.length >= 300) return;
+    const subs = [];
+    const it = f.getFolders();
+    while (it.hasNext()) subs.push(it.next());
+    subs.sort(function (x, y) { return x.getName().localeCompare(y.getName()); });
+    subs.forEach(function (s) { if (out.length < 300) { out.push({ id: s.getId(), path: path + ' / ' + s.getName() }); walk(s, path + ' / ' + s.getName(), depth + 1); } });
+  };
+  walk(root, 'My documents', 1);
+  return out;
 }
 
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
