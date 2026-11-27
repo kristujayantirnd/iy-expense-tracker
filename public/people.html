@@ -101,7 +101,6 @@
             <button class="btn" onclick="shiftMonth(0)">Today</button>
           </div>
           <div class="flex items-center gap-2">
-            <select id="leaveWho" class="inp !w-auto !py-1.5" onchange="renderLeave()" aria-label="Show one person"></select>
             <div class="relative">
               <button id="calBtn" type="button" class="btn" onclick="toggleCalPanel()" aria-expanded="false" aria-controls="calPanel"><i class="fa-solid fa-layer-group"></i> Calendars <span id="calDirty"></span></button>
               <div id="calPanel" class="hidden absolute right-0 mt-2 z-30 card p-3 w-80 max-w-[90vw] max-h-[70vh] overflow-y-auto space-y-3 shadow-xl"></div>
@@ -124,6 +123,42 @@
         <div class="overflow-x-auto"><table class="w-full"><thead><tr><th class="th">Type</th><th class="th">Dates</th><th class="th">Working days</th><th class="th">Reason</th><th class="th">Status</th><th class="th"></th></tr></thead>
           <tbody id="myLeaveBody"></tbody></table></div>
       </div>
+    </section>
+
+    <!-- BLOCK A SLOT: book time in people's Google Calendars -->
+    <section id="p-block" class="space-y-4" hidden>
+      <form id="blockForm" class="card p-4 space-y-3" onsubmit="blockSlot(event)">
+        <h2 class="text-lg font-semibold text-slate-100">Block a calendar slot</h2>
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2"><label class="lbl" for="bTitle">What is it for? *</label><input id="bTitle" required maxlength="120" placeholder="e.g. Client workshop prep" class="inp"></div>
+          <div class="sm:col-span-2"><label class="lbl" for="bDetails">Details</label><textarea id="bDetails" rows="2" maxlength="1000" placeholder="Agenda, location or meeting link" class="inp"></textarea></div>
+          <div><label class="lbl" for="bDate">Date *</label><input id="bDate" type="date" required class="inp" onchange="slotChanged()"></div>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="lbl" for="bStart">From *</label><input id="bStart" type="time" step="900" required class="inp" onchange="slotChanged()"></div>
+            <div><label class="lbl" for="bEnd">To *</label><input id="bEnd" type="time" step="900" required class="inp" onchange="slotChanged()"></div>
+          </div>
+        </div>
+        <div>
+          <div class="flex flex-wrap justify-between items-end gap-2 mb-1"><span class="lbl !mb-0">People * <span id="bCount" class="text-slate-500 font-normal"></span></span>
+            <input id="bSearch" type="search" placeholder="Find a person" class="inp !w-48 !py-1 !text-xs" oninput="renderBlockPeople()" aria-label="Find a person"></div>
+          <div id="bPeople" class="grid sm:grid-cols-3 gap-1 max-h-44 overflow-y-auto border border-slate-700 rounded-xl p-2"></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 border-t border-slate-700 pt-3">
+          <button type="button" class="btn" onclick="checkBusy()"><i class="fa-solid fa-eye"></i>Check their calendars</button>
+          <span class="text-xs text-slate-500">Find a free slot between</span>
+          <input id="bDayStart" type="time" value="09:00" class="inp !w-28 !py-1.5" aria-label="Working hours start">
+          <span class="text-xs text-slate-500">and</span>
+          <input id="bDayEnd" type="time" value="18:00" class="inp !w-28 !py-1.5" aria-label="Working hours end">
+          <button type="button" class="btn" onclick="findSlot()"><i class="fa-solid fa-magnifying-glass"></i>Find next free slot</button>
+        </div>
+        <div id="bSlots"></div>
+        <div id="bPreview"></div>
+        <div class="flex flex-wrap items-center gap-4 border-t border-slate-700 pt-3">
+          <label class="flex items-center gap-2 text-sm"><input id="bInvite" type="checkbox" checked> Email them a calendar invitation</label>
+          <label id="bOverrideWrap" class="hidden flex items-center gap-2 text-sm text-red-700"><input id="bOverride" type="checkbox"> Block anyway, over their other plans</label>
+          <button id="bSave" class="btn-primary ml-auto"><i class="fa-solid fa-calendar-plus"></i>Block the slot</button>
+        </div>
+      </form>
     </section>
 
     <!-- APPROVALS (leave approvers, admins) -->
@@ -436,7 +471,7 @@
 
     function tabList() {
       const r = S.me.role;
-      return [['team', 'Team'], ['leave', 'Leave calendar'],
+      return [['team', 'Team'], ['leave', 'Calendar'], ['block', 'Block a slot'],
         ...(S.me.approver ? [['approvals', `Approvals${pendingCount() ? ` (${pendingCount()})` : ''}`]] : []),
         ['holidays', 'Holidays'], ...(isStaff() ? [['checklists', 'Onboarding & exits']] : []),
         ['docs', isAdmin() ? 'Documents' : 'My documents'], ['profile', 'My Profile'],
@@ -451,7 +486,7 @@
       if (!tabs.some(([k]) => k === tab)) tab = 'team';
       $('tabs').innerHTML = tabs.map(([k, l]) => `<button role="tab" class="tab" aria-selected="${k === tab}" onclick="showTab('${k}')">${l}</button>`).join('');
       document.querySelectorAll('main > section').forEach((el) => { el.hidden = el.id !== 'p-' + tab; });
-      ({ team: renderTeam, leave: renderLeave, approvals: renderApprovals, holidays: renderHolidays, checklists: renderChecklists, docs: renderDocs,
+      ({ team: renderTeam, leave: renderLeave, block: renderBlock, approvals: renderApprovals, holidays: renderHolidays, checklists: renderChecklists, docs: renderDocs,
         profile: fillProfile, salaries: renderSalaryHistory, users: renderUsers })[tab]();
     }
     function showTab(k) { tab = k; try { localStorage.setItem('peopleTab', k); } catch {} history.replaceState(null, '', '/people.html?tab=' + k); render(); }
@@ -558,11 +593,6 @@
       if (await act({ action: 'calendarPrefs', hidden: [...calHidden] })) { savedHidden = new Set(calHidden); renderLeave(); }
     }
     function renderLeave() {
-      const pick = $('leaveWho');
-      const keep = pick.value;
-      pick.innerHTML = '<option value="">Everyone</option>' + S.people.filter(current).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
-      pick.value = keep;
-      const who = Number(pick.value) || null;
       const peopleOn = S.personalCalendars && S.people.filter(current).filter((p) => isShown('p:' + p.id)).length;
       $('legend').innerHTML = (isShown('leave') ? S.kinds.map((k) => `<span class="chip k-${k}">${KIND_LABEL[k]}</span>`).join('') : '')
         + (isShown('holidays') ? '<span class="chip k-hol">Holiday</span>' : '')
@@ -574,7 +604,7 @@
       const first = iso(month);
       const ev = monthEvents(first.slice(0, 7));
       const last = iso(new Date(month.getFullYear(), month.getMonth() + 1, 0));
-      const leaves = isShown('leave') ? S.leaves.filter((l) => l.status === 'approved' && l.start <= last && l.end >= first && (!who || l.userId === who)) : [];
+      const leaves = isShown('leave') ? S.leaves.filter((l) => l.status === 'approved' && l.start <= last && l.end >= first) : [];
       const hol = isShown('holidays') ? Object.fromEntries(S.holidays.map((h) => [h.day, h.name])) : {};
       const weekendOrHoliday = new Set(S.holidays.map((h) => h.day));
       const cells = [];
@@ -585,7 +615,7 @@
         const chipList = leaves.filter((l) => l.start <= s && l.end >= s)
           .map((l) => `<span class="chip k-${l.kind}" title="${esc(nameOf(l.userId))}: ${KIND_LABEL[l.kind]}">${esc(nameOf(l.userId).split(' ')[0])}</span>`);
         const other = ev.filter((e) => e.start <= s && e.end >= s && (e.person
-            ? isShown('p:' + e.person) && (!who || e.person === who) && S.people.some((p) => p.id === e.person)
+            ? isShown('p:' + e.person) && S.people.some((p) => p.id === e.person)
             : S.orgCalendars[e.cal] && isShown('org:' + S.orgCalendars[e.cal].label)))
           .sort((a, b) => (a.time || '').localeCompare(b.time || ''))
           .map((e) => {
@@ -643,6 +673,93 @@
       if (ok) closeModal('leaveModal');
     }
     function deleteLeave(id) { if (confirm('Withdraw / delete this leave?')) act({ action: 'deleteLeave', id }, 'Done'); }
+
+    // BLOCK A SLOT
+    const blockPicked = new Set();
+    let blockClash = [];
+    function renderBlock() {
+      if (!$('bDate').value) {
+        const now = new Date();
+        const next = new Date(Math.ceil(now.getTime() / 9e5) * 9e5 + 36e5); // an hour from now, on a quarter hour
+        $('bDate').value = iso(next);
+        $('bStart').value = next.toTimeString().slice(0, 5);
+        $('bEnd').value = new Date(next.getTime() + 36e5).toTimeString().slice(0, 5);
+        blockPicked.add(S.me.id);
+      }
+      renderBlockPeople();
+    }
+    function renderBlockPeople() {
+      const q = $('bSearch').value.trim().toLowerCase();
+      $('bPeople').innerHTML = S.people.filter(current).filter((p) => !q || p.name.toLowerCase().includes(q) || blockPicked.has(p.id))
+        .map((p) => `<label class="flex items-center gap-2 text-sm py-0.5"><input type="checkbox" ${blockPicked.has(p.id) ? 'checked' : ''} onchange="pickBlock(${p.id}, this.checked)">${esc(p.name)}${p.id === S.me.id ? ' (me)' : ''}</label>`).join('');
+      $('bCount').innerText = blockPicked.size ? `(${blockPicked.size} picked)` : '';
+    }
+    function pickBlock(id, on) { if (on) blockPicked.add(id); else blockPicked.delete(id); renderBlockPeople(); slotChanged(); }
+    function slotChanged() { blockClash = []; $('bOverrideWrap').classList.add('hidden'); $('bOverride').checked = false; if ($('bPreview').innerHTML) checkBusy(); }
+    const blockQuery = () => `users=${[...blockPicked].join(',')}&date=${$('bDate').value}&start=${$('bStart').value}&end=${$('bEnd').value}`;
+    function blockReady() {
+      if (!blockPicked.size) { toast('Pick at least one person', 'error'); return false; }
+      if (!$('bDate').value || !$('bStart').value || !$('bEnd').value) { toast('Pick the date and times', 'error'); return false; }
+      if ($('bEnd').value <= $('bStart').value) { toast('The end time must be after the start time', 'error'); return false; }
+      return true;
+    }
+    // Everyone's plans that day, with the ones that clash with the chosen time marked.
+    async function checkBusy() {
+      if (!blockReady()) return;
+      $('bPreview').innerHTML = '<p class="text-sm text-slate-500">Reading their calendars…</p>';
+      try {
+        const d = await call('/api/people?busy=1&' + blockQuery(), 'GET');
+        const [s0, e0] = [$('bStart').value, $('bEnd').value];
+        const clashes = (b) => b.clash;
+        blockClash = d.busy.filter(clashes);
+        const names = [...new Set(blockClash.map((b) => d.people.find((p) => p.id === b.user)?.name))];
+        $('bOverrideWrap').classList.toggle('hidden', !blockClash.length);
+        $('bPreview').innerHTML = `
+          <div class="rounded-xl border ${blockClash.length ? 'border-red-300 bg-red-50' : 'border-emerald-300 bg-emerald-50'} p-3 text-sm mb-2">
+            ${blockClash.length ? `<i class="fa-solid fa-triangle-exclamation text-red-700"></i> ${esc(names.join(', '))} ${names.length === 1 ? 'has' : 'have'} something else at ${s0}–${e0}.`
+              : `<i class="fa-solid fa-circle-check text-emerald-700"></i> Everyone is free at ${s0}–${e0}.`}</div>
+          ${d.errors.map((x) => `<p class="text-xs text-amber-400 mb-2">${esc(x)}</p>`).join('')}
+          <div class="grid sm:grid-cols-2 gap-2">${d.people.map((p) => {
+            const items = d.busy.filter((b) => b.user === p.id);
+            return `<div class="border border-slate-700 rounded-xl p-2"><div class="font-semibold text-sm mb-1">${esc(p.name)}</div>
+              ${items.map((b) => `<div class="text-xs py-0.5 ${clashes(b) ? 'text-red-700 font-semibold' : 'text-slate-300'}">
+                ${b.allDay ? 'All day' : `${b.start}–${b.end}`} · ${esc(b.title)}${clashes(b) ? ' (clashes)' : ''}</div>`).join('') || '<div class="text-xs text-emerald-700">Nothing else that day</div>'}</div>`;
+          }).join('')}</div>`;
+      } catch (e) { $('bPreview').innerHTML = `<p class="text-sm text-red-700">${esc(e.message)}</p>`; }
+    }
+    async function findSlot() {
+      if (!blockReady()) return;
+      $('bSlots').innerHTML = '<p class="text-sm text-slate-500">Looking for a time when everyone is free…</p>';
+      try {
+        const d = await call(`/api/people?freeslot=1&${blockQuery()}&dayStart=${$('bDayStart').value}&dayEnd=${$('bDayEnd').value}`, 'GET');
+        const label = (x) => `${new Date(x.date + 'T00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${x.start}–${x.end}`;
+        $('bSlots').innerHTML = (d.slots.length
+          ? `<div class="text-sm mb-1">Everyone is free at:</div><div class="flex flex-wrap gap-2">${d.slots.map((x) => `<button type="button" class="btn" onclick="useSlot('${x.date}', '${x.start}', '${x.end}')"><i class="fa-regular fa-clock"></i>${label(x)}</button>`).join('')}</div>`
+          : `<p class="text-sm text-red-700">No time when everyone is free in the next ${d.days} days between ${$('bDayStart').value} and ${$('bDayEnd').value}.</p>`)
+          + d.errors.map((x) => `<p class="text-xs text-amber-400 mt-1">${esc(x)}</p>`).join('');
+      } catch (e) { $('bSlots').innerHTML = `<p class="text-sm text-red-700">${esc(e.message)}</p>`; }
+    }
+    function useSlot(date, start, end) {
+      $('bDate').value = date; $('bStart').value = start; $('bEnd').value = end;
+      $('bSlots').innerHTML = `<p class="text-sm text-emerald-700"><i class="fa-solid fa-check"></i> Using ${start}–${end} on ${fmt(date)}.</p>`;
+      $('bPreview').innerHTML = '';
+      slotChanged();
+      checkBusy();
+    }
+    async function blockSlot(e) {
+      e.preventDefault();
+      if (!blockReady()) return;
+      if (blockClash.length && !$('bOverride').checked) return toast('Some of them are busy then: pick another time, or tick "Block anyway"', 'error');
+      $('bSave').disabled = true;
+      const ok = await act({ action: 'blockSlot', users: [...blockPicked], title: $('bTitle').value, details: $('bDetails').value,
+        date: $('bDate').value, start: $('bStart').value, end: $('bEnd').value, override: $('bOverride').checked, invite: $('bInvite').checked });
+      $('bSave').disabled = false;
+      if (ok) {
+        $('bTitle').value = ''; $('bDetails').value = ''; $('bPreview').innerHTML = ''; $('bSlots').innerHTML = '';
+        slotChanged();
+        Object.keys(calEvents).forEach((k) => delete calEvents[k]); // the Calendar tab reads it again
+      }
+    }
 
     // APPROVALS
     function renderApprovals() {

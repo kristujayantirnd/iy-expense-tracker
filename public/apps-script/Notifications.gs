@@ -14,6 +14,7 @@ function doPost(e) {
   if (b.action === 'calendar') return out_(calendar_(b));
   if (b.action === 'drive') return out_(drive_(b));
   if (b.action === 'events') return out_(events_(b));
+  if (b.action === 'busy') return out_(busy_(b));
   if (b.action !== 'sendJobs') return out_({ error: 'Unknown action' });
   return out_({ results: (b.jobs || []).map(send_) });
 }
@@ -41,12 +42,54 @@ function calendar_(b) {
       if (ev) ev.deleteEvent();
       return { ok: true };
     }
+    if (b.op === 'createTimed') {
+      // A slot blocked from People: the chosen people are guests, so it shows in their calendars.
+      const ev = cal.createEvent(b.title, new Date(b.start), new Date(b.end), { description: b.description || '', guests: b.guests || '', sendInvites: Boolean(b.sendInvites) });
+      return { eventId: ev.getId() };
+    }
     const day = (s) => Utilities.parseDate(s, cal.getTimeZone(), 'yyyy-MM-dd');
     const ev = cal.createAllDayEvent(b.title, day(b.start), day(b.endExclusive), { description: b.description || '', guests: b.guest || '', sendInvites: false });
     return { eventId: ev.getId() };
   } catch (err) {
     return { error: String(err.message || err) };
   }
+}
+
+// Opens a calendar this account can read; another person's calendar is added to this account's list (hidden)
+// the first time, because getCalendarById only finds calendars already in the list.
+function openCal_(id) {
+  let cal = CalendarApp.getCalendarById(id);
+  if (!cal) cal = CalendarApp.subscribeToCalendar(id, { hidden: true, selected: false });
+  if (!cal) throw new Error('no access');
+  return cal;
+}
+
+// Busy times of people's calendars between from (inclusive) and to (exclusive) dates, for Block a slot: exact start and
+// end (ISO), or the dates of an all-day event (end exclusive).
+function busy_(b) {
+  const tz = 'Asia/Kolkata';
+  const allDayTz = Session.getScriptTimeZone();
+  const from = Utilities.parseDate(b.from, tz, 'yyyy-MM-dd');
+  const to = Utilities.parseDate(b.to, tz, 'yyyy-MM-dd');
+  return { calendars: (b.calendars || []).map(function (id) {
+    try {
+      return { events: openCal_(id).getEvents(from, to).slice(0, 1000).map(function (e) {
+        const vis = e.getVisibility();
+        const base = { title: e.getTitle() || 'Busy', private: vis === CalendarApp.Visibility.PRIVATE || vis === CalendarApp.Visibility.CONFIDENTIAL };
+        if (e.isAllDayEvent()) {
+          base.allDay = true;
+          base.startDate = Utilities.formatDate(e.getAllDayStartDate(), allDayTz, 'yyyy-MM-dd');
+          base.endDate = Utilities.formatDate(e.getAllDayEndDate(), allDayTz, 'yyyy-MM-dd');
+        } else {
+          base.start = e.getStartTime().toISOString();
+          base.end = e.getEndTime().toISOString();
+        }
+        return base;
+      }) };
+    } catch (err) {
+      return { error: 'no access (' + String(err.message || err) + ')' };
+    }
+  }) };
 }
 
 // Events of the organisation calendars between from (inclusive) and to (exclusive), yyyy-MM-dd, for the People
@@ -62,12 +105,8 @@ function events_(b) {
     try {
       // getCalendarById only finds calendars already in this account's list, so another person's calendar is
       // added once (hidden, unselected); that only works if sharing lets this account read it.
-      let cal = CalendarApp.getCalendarById(id);
-      if (!cal) {
-        try { cal = CalendarApp.subscribeToCalendar(id, { hidden: true, selected: false }); }
-        catch (err) { return { error: 'no access (' + String(err.message || err) + ')' }; }
-      }
-      if (!cal) return { error: 'no access' };
+      let cal;
+      try { cal = openCal_(id); } catch (err) { return { error: 'no access (' + String(err.message || err) + ')' }; }
       return { events: cal.getEvents(from, to).slice(0, 500).map(function (e) {
         const allDay = e.isAllDayEvent();
         const end = allDay ? new Date(e.getAllDayEndDate().getTime() - 864e5) : new Date(e.getEndTime().getTime() - 1);

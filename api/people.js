@@ -2,6 +2,9 @@
 // GET               -> page state (what this person may see)
 // GET ?docs=<user>  -> the files in that person's Google Drive documents folder (their own, or an admin)
 // GET ?events=YYYY-MM -> that month's events of the organisation calendars (Settings, Leave), via the notifications script
+// GET ?busy=1&users=1,2&date=YYYY-MM-DD -> those people's busy times that day (calendar events and approved leave)
+// GET ?freeslot=1&users=..&date=..&start=HH:MM&end=HH:MM&dayStart=HH:MM&dayEnd=HH:MM -> the next slots of that length
+//      when all of them are free, from that date and time, on working days within the hours given
 // POST {action,...} -> change something, answers with the new state
 // Admin edits everything. Management sees everything but documents and applies for its own leave.
 // Leave: a person's own application is pending until a leave approver (extra role) or an admin decides; only
@@ -242,6 +245,80 @@ async function monthEvents(db, month) {
   return data;
 }
 
+// BLOCK A SLOT: people's busy times (their Google Calendars plus approved leave), free-slot search, booking.
+// Times are India time (+05:30).
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const at = (d, t) => Date.parse(`${d}T${t}:00+05:30`);
+const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const istTime = (ms) => new Date(ms + 5.5 * 36e5).toISOString().slice(11, 16);
+const istDate = (ms) => new Date(ms + 5.5 * 36e5).toISOString().slice(0, 10);
+function userIds(v) {
+  const list = [...new Set(String(v ?? '').split(',').filter(Boolean).map(Number))];
+  if (!list.length) throw new Bad('Pick at least one person');
+  if (list.length > 30 || !list.every((n) => Number.isInteger(n) && n > 0)) throw new Bad('Pick up to 30 people');
+  return list;
+}
+function time(v) { const s = String(v ?? ''); if (!TIME.test(s)) throw new Bad('Pick a valid time'); return s; }
+
+async function busyFor(db, ids, from, days) {
+  const url = await notifyUrl(db);
+  if (!url) throw new Bad('This needs the notifications script: an admin sets it up in Settings, Email');
+  const people = await db`select id, email, coalesce(nullif(name, ''), profile->>'name', email) as name from users
+                          where id = any(${ids}) and active and role <> 'finance' order by id`;
+  if (!people.length) throw new Bad('Pick at least one person');
+  const to = addDays(from, days);
+  const personal = await personalCalendars(db);
+  let r;
+  try { r = await notifyScript(url, { action: 'busy', calendars: people.map((p) => p.email), from, to }); }
+  catch (e) { throw new Bad(e.message === 'Unknown action' ? 'Update the notifications script (Settings, Email) first' : e.message); }
+  const busy = [];
+  const unread = [];
+  (r.calendars || []).forEach((c, i) => {
+    const p = people[i];
+    if (c.error) { unread.push(p.name); return; }
+    for (const e of c.events || []) {
+      const title = e.private || !personal.titles ? 'Busy' : e.title;
+      if (e.allDay) busy.push({ user: p.id, title, allDay: true, start: at(e.startDate, '00:00'), end: at(e.endDate, '00:00') });
+      else busy.push({ user: p.id, title, start: Date.parse(e.start), end: Date.parse(e.end) });
+    }
+  });
+  const leave = await db`select user_id, kind, to_char(start_date, 'YYYY-MM-DD') as s, to_char(end_date + 1, 'YYYY-MM-DD') as e from leaves
+                         where status = 'approved' and user_id = any(${people.map((p) => p.id)}) and end_date >= ${from}::date and start_date < ${to}::date`;
+  for (const l of leave) busy.push({ user: l.user_id, title: `On leave (${LABEL[l.kind]})`, allDay: true, leave: true, start: at(l.s, '00:00'), end: at(l.e, '00:00') });
+  const errors = unread.length ? [`Can't read the calendar of ${unread.join(', ')}; only their leave is checked.`] : [];
+  return { people, busy, errors };
+}
+const overlaps = (busy, s0, e0) => busy.filter((b) => b.start < e0 && b.end > s0);
+const show = (b) => ({ user: b.user, title: b.title, allDay: Boolean(b.allDay), leave: Boolean(b.leave), start: istTime(b.start), end: istTime(b.end),
+  startDate: istDate(b.start), endDate: istDate(b.end - 1) });
+
+// The next slots of the same length, from the chosen date and start time, on working days (weekdays that aren't
+// company holidays) between dayStart and dayEnd, in 15-minute steps, over the next 14 days. Up to 5 suggestions.
+async function freeSlots(db, q) {
+  const ids = userIds(q.users);
+  const date0 = date(q.date);
+  const [start, end, dayStart, dayEnd] = [time(q.start), time(q.end), time(q.dayStart || '09:00'), time(q.dayEnd || '18:00')];
+  const len = at(date0, end) - at(date0, start);
+  if (len <= 0) throw new Bad('The end time must be after the start time');
+  if (dayEnd <= dayStart) throw new Bad('The working hours must end after they start');
+  const DAYS = 14;
+  const { busy, errors } = await busyFor(db, ids, date0, DAYS);
+  const holidays = new Set((await db`select to_char(day, 'YYYY-MM-DD') as d from holidays where day >= ${date0}::date and day < ${addDays(date0, DAYS)}::date`).map((h) => h.d));
+  const slots = [];
+  for (let i = 0; i < DAYS && slots.length < 5; i++) {
+    const d = addDays(date0, i);
+    const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
+    if (dow === 0 || dow === 6 || holidays.has(d)) continue;
+    const from = Math.max(at(d, dayStart), i === 0 ? at(d, start) : 0);
+    for (let t = from; t + len <= at(d, dayEnd) && slots.length < 5; t += 15 * 6e4) {
+      const clash = overlaps(busy, t, t + len);
+      if (!clash.length) { slots.push({ date: d, start: istTime(t), end: istTime(t + len) }); t += len - 15 * 6e4; } // next suggestion after this one
+      else t = Math.max(t, Math.max(...clash.map((c) => c.end)) - 15 * 6e4); // jump past the clash
+    }
+  }
+  return { slots, errors, days: DAYS };
+}
+
 // Personal documents: each person's own Google Drive folder, reached through the notifications@ script
 // (the folder is shared with notifications@invincibleyou.world as Editor). Nothing of the files is stored here.
 export function folderId(input) {
@@ -403,6 +480,25 @@ async function act(db, me, b) {
       await db`update users set calendar_prefs = ${JSON.stringify({ hidden: [...new Set(hidden)] })}::jsonb where id = ${me.id}`;
       return 'Saved. These calendars show each time you open the calendar.';
     }
+    case 'blockSlot': {
+      const ids = userIds((b.users || []).join(','));
+      const title = text(b.title, 120, true);
+      const details = text(b.details, 1000);
+      const d = date(b.date);
+      const [start, end] = [time(b.start), time(b.end)];
+      const s0 = at(d, start), e0 = at(d, end);
+      if (e0 <= s0) throw new Bad('The end time must be after the start time');
+      const { people, busy } = await busyFor(db, ids, d, 1);
+      const clash = overlaps(busy, s0, e0);
+      const busyNames = [...new Set(clash.map((c) => people.find((p) => p.id === c.user)?.name))];
+      if (clash.length && !b.override) throw new Bad(`${busyNames.join(', ')} ${busyNames.length === 1 ? 'is' : 'are'} busy then. Tick "Block anyway" to book over it.`);
+      const r = await notifyScript(await notifyUrl(db), { action: 'calendar', op: 'createTimed', calendarId: '', title,
+        start: new Date(s0).toISOString(), end: new Date(e0).toISOString(), guests: people.map((p) => p.email).join(','), sendInvites: b.invite !== false,
+        description: `${details}${details ? '\n\n' : ''}Blocked by ${nameOf(me)} from the Invincible YOU dashboard.` }).catch((e) => { throw new Bad(e.message); });
+      if (!r.eventId) throw new Bad('Google Calendar did not create the event');
+      eventCache.clear(); // the calendar shows it on the next look
+      return `Blocked "${title}" on ${fmt(d)}, ${start}–${end}, for ${people.map((p) => p.name).join(', ')}.${clash.length ? ` It overlaps with ${busyNames.join(', ')}'s other plans.` : ''}`;
+    }
     case 'deleteChecklist':
       adminOnly(me);
       await db`delete from hr_checklists where user_id = ${id(b.userId)} and kind = ${b.kind === 'exit' ? 'exit' : 'onboarding'}`;
@@ -454,13 +550,21 @@ export default async function handler(req, res) {
       const folder = await folderOf(db, ownerOf(me, req.query.docs));
       return res.status(200).json(await drive(db, { op: 'list', folderId: folder }));
     }
+    if (req.method === 'GET' && req.query.busy) {
+      const d = date(req.query.date);
+      const { people, busy, errors } = await busyFor(db, userIds(req.query.users), d, 1);
+      const [s0, e0] = req.query.start ? [at(d, time(req.query.start)), at(d, time(req.query.end))] : [0, 0];
+      return res.status(200).json({ people: people.map((p) => ({ id: p.id, name: p.name })), errors,
+        busy: busy.sort((a, b) => a.start - b.start).map((x) => ({ ...show(x), clash: x.start < e0 && x.end > s0 })) });
+    }
+    if (req.method === 'GET' && req.query.freeslot) return res.status(200).json(await freeSlots(db, req.query));
     if (req.method === 'GET' && req.query.events) {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(req.query.events)) throw new Bad('Pick a month');
       return res.status(200).json(await monthEvents(db, req.query.events));
     }
     if (req.method === 'GET') return res.status(200).json(await readState(db, me));
     if (req.method === 'POST') {
-      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'calendarPrefs', 'docsFolder', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
+      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'calendarPrefs', 'blockSlot', 'docsFolder', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
         return res.status(403).json({ error: 'Only an admin can do this' });
       }
       const origin = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
