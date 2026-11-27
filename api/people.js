@@ -503,6 +503,9 @@ async function drive(db, payload) {
   try {
     return await notifyScript(url, { action: 'drive', ...payload });
   } catch (e) {
+    if (/permission to call DriveApp|auth\/drive/.test(e.message)) {
+      throw new Bad('The notifications script has no permission to change Drive yet. As notifications@, open the script, copy in the latest code from Settings, Email, run "authorize" and allow everything (including Google Drive), then Deploy > Manage deployments > Edit > New version > Deploy');
+    }
     throw new Bad(e.message === 'Unknown action' ? 'An admin needs to update the notifications script (Settings, Email) first' : e.message);
   }
 }

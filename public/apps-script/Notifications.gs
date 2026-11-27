@@ -270,4 +270,10 @@ function tree_(root) {
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 // Run once from the editor to grant Gmail, Calendar and Drive access before deploying (and again after updating).
-function authorize() { GmailApp.getAliases(); CalendarApp.getDefaultCalendar(); DriveApp.getRootFolder(); }
+// It makes and deletes a test folder, so Google asks for full Drive access (needed to save documents and make folders).
+function authorize() {
+  GmailApp.getAliases();
+  CalendarApp.getDefaultCalendar();
+  DriveApp.createFolder('IY dashboard access check').setTrashed(true);
+  Logger.log('All set for ' + Session.getEffectiveUser().getEmail() + '. Now Deploy > Manage deployments > Edit > Version: New version > Deploy.');
+}
