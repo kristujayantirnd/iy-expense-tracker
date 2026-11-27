@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-950 text-slate-100">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Invincible YOU · People</title>
+  <link rel="icon" href="/iy-lockup.png">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Literata:wght@500;600;700&family=Source+Sans+3:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    // Same Invincible YOU theme as the other pages (slate scale flipped light, blue = IY purple).
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['"Source Sans 3"', 'Arial', 'sans-serif'], serif: ['Literata', 'Georgia', 'serif'] },
+          colors: {
+            slate: { 100: '#1a1a1a', 200: '#1a1a1a', 300: '#364153', 400: '#484848', 500: '#6a7282', 600: '#8a8a8a', 700: '#e5e7eb', 800: '#f3f4f6', 900: '#ffffff', 950: '#fafafa' },
+            blue: { 50: '#f8eefb', 100: '#f0dcf6', 200: '#e0b8ec', 300: '#680087', 400: '#680087', 500: '#7a1a9a', 600: '#680087', 700: '#550070', 800: '#440158', 900: '#190021', 950: '#10001a' },
+            indigo: { 500: '#7a1a9a', 600: '#680087' },
+            // darker accents for readability on white (same as the Expense Dashboard)
+            emerald: { 300: '#047857', 400: '#047857' },
+            amber: { 300: '#b45309', 400: '#b45309' },
+            red: { 300: '#cc0000', 400: '#cc0000' },
+          }
+        }
+      }
+    }
+  </script>
+  <script src="/modules.js"></script>
+  <style>h1, h2, h3 { font-family: Literata, Georgia, serif; }</style>
+  <style>
+    .inp { width: 100%; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 12px; padding: 8px 12px; font-size: 12px; color: #1a1a1a; }
+    .inp:focus { outline: none; border-color: #680087; }
+    .lbl { display: block; font-size: 12px; font-weight: 500; color: #364153; margin-bottom: 4px; }
+    .btn { padding: 8px 16px; border-radius: 12px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+    .btn-p { background: #680087; color: #fff; } .btn-p:hover { background: #7a1a9a; }
+    .btn-s { background: #fff; border: 1px solid #e5e7eb; color: #364153; } .btn-s:hover { background: #f3f4f6; }
+    .th { text-align: left; padding: 8px 12px; font-size: 11px; font-weight: 600; color: #6a7282; text-transform: uppercase; letter-spacing: .03em; }
+    .td { padding: 10px 12px; font-size: 13px; border-top: 1px solid #e5e7eb; vertical-align: top; }
+    .tab { padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; color: #484848; }
+    .tab[aria-selected="true"] { background: #680087; color: #fff; }
+    .chip { display: block; border-radius: 6px; padding: 1px 6px; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .k-leave { background: #f0dcf6; color: #550070; } .k-sick { background: #fee2e2; color: #991b1b; } .k-travel { background: #dbeafe; color: #1e40af; }
+    .k-wfe { background: #d1fae5; color: #065f46; } .k-unavailable { background: #e5e7eb; color: #364153; }
+    .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+    .day { min-height: 84px; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+    .day.off { background: #f3f4f6; } .day.today { border-color: #680087; box-shadow: inset 0 0 0 1px #680087; }
+    @media (max-width: 640px) { .day { min-height: 56px; } .chip { font-size: 9px; padding: 0 3px; } }
+  </style>
+</head>
+<!-- People module (Phase 1 of the Internal Tracker integration). Data: /api/people. -->
+<body class="min-h-full font-sans antialiased text-slate-200 bg-slate-950">
+  <header class="border-b border-slate-700 bg-white/90 sticky top-0 z-30 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between h-16 gap-3">
+      <div class="flex items-center gap-4 min-w-0">
+        <img src="/iy-lockup.png" alt="Invincible YOU" class="h-7 sm:h-9 w-auto">
+        <div class="hidden md:block border-l border-slate-700 pl-4 min-w-0">
+          <h1 class="text-base font-semibold tracking-tight text-slate-100 truncate">People</h1>
+          <p class="text-xs text-slate-400 truncate">Team, leave, holidays, onboarding and documents</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <nav id="moduleNav" class="hidden"></nav>
+        <span id="currentUser" class="hidden sm:inline text-xs text-slate-400"></span>
+        <button onclick="logout()" title="Sign out" aria-label="Sign out" class="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800"><i class="fa-solid fa-right-from-bracket"></i></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+    <div id="tabs" role="tablist" class="flex flex-wrap gap-1 bg-white border border-slate-700 rounded-xl p-1 w-fit max-w-full"></div>
+
+    <!-- TEAM -->
+    <section id="p-team" class="space-y-3" hidden>
+      <div class="flex flex-wrap items-center gap-2 justify-between">
+        <input id="teamSearch" type="search" placeholder="Search name, team or email" class="inp max-w-xs" oninput="renderTeam()" aria-label="Search people">
+        <label class="text-xs text-slate-400 flex items-center gap-2"><input type="checkbox" id="showExited" onchange="renderTeam()"> Show people who have left</label>
+      </div>
+      <div class="bg-white border border-slate-700 rounded-2xl overflow-x-auto">
+        <table class="w-full"><thead><tr><th class="th">Name</th><th class="th">Team</th><th class="th">Reports to</th><th class="th">Work email</th><th class="th">Phone</th><th class="th">Joined</th><th class="th">Status</th><th class="th"></th></tr></thead>
+        <tbody id="teamBody"></tbody></table>
+      </div>
+      <p class="text-[11px] text-slate-400">New people are added as logins in Invoicing → Users. Phone comes from each person's own profile.</p>
+    </section>
+
+    <!-- LEAVE -->
+    <section id="p-leave" class="space-y-3" hidden>
+      <div class="flex flex-wrap items-center gap-2 justify-between">
+        <div class="flex items-center gap-2">
+          <button class="btn btn-s" onclick="shiftMonth(-1)" aria-label="Previous month"><i class="fa-solid fa-chevron-left"></i></button>
+          <h2 id="monthTitle" class="text-lg font-bold text-slate-100 min-w-[160px] text-center"></h2>
+          <button class="btn btn-s" onclick="shiftMonth(1)" aria-label="Next month"><i class="fa-solid fa-chevron-right"></i></button>
+          <button class="btn btn-s" onclick="shiftMonth(0)">Today</button>
+        </div>
+        <div class="flex items-center gap-2">
+          <select id="leaveWho" class="inp w-auto" onchange="renderLeave()" aria-label="Show whose leave"></select>
+          <button class="btn btn-p" onclick="openLeave()"><i class="fa-solid fa-plus"></i> Add leave</button>
+        </div>
+      </div>
+      <div id="legend" class="flex flex-wrap gap-2 text-xs"></div>
+      <div class="cal text-[11px] font-semibold text-slate-500 text-center"><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div></div>
+      <div id="calendar" class="cal"></div>
+      <h3 class="text-sm font-bold text-slate-100 pt-2">Leave this month</h3>
+      <div class="bg-white border border-slate-700 rounded-2xl overflow-x-auto">
+        <table class="w-full"><thead><tr><th class="th">Who</th><th class="th">Type</th><th class="th">Dates</th><th class="th">Working days</th><th class="th">Note</th><th class="th"></th></tr></thead>
+        <tbody id="leaveBody"></tbody></table>
+      </div>
+    </section>
+
+    <!-- HOLIDAYS -->
+    <section id="p-holidays" class="space-y-3" hidden>
+      <div class="flex flex-wrap items-center gap-2 justify-between">
+        <select id="fyPick" class="inp w-auto" onchange="renderHolidays()" aria-label="Financial year"></select>
+        <form id="holidayForm" class="flex flex-wrap gap-2" onsubmit="addHoliday(event)" hidden>
+          <input type="date" id="hDay" required class="inp w-auto" aria-label="Holiday date">
+          <input id="hName" required maxlength="80" placeholder="Holiday name" class="inp w-56" aria-label="Holiday name">
+          <button class="btn btn-p"><i class="fa-solid fa-plus"></i> Add holiday</button>
+        </form>
+      </div>
+      <div class="bg-white border border-slate-700 rounded-2xl overflow-x-auto">
+        <table class="w-full"><thead><tr><th class="th">Date</th><th class="th">Day</th><th class="th">Holiday</th><th class="th"></th></tr></thead>
+        <tbody id="holidayBody"></tbody></table>
+      </div>
+    </section>
+
+    <!-- ONBOARDING & EXITS -->
+    <section id="p-checklists" class="space-y-3" hidden>
+      <form id="startForm" class="flex flex-wrap gap-2" onsubmit="startChecklist(event)" hidden>
+        <select id="startWho" class="inp w-auto" aria-label="Person"></select>
+        <select id="startKind" class="inp w-auto" aria-label="Checklist"><option value="onboarding">Onboarding</option><option value="exit">Exit</option></select>
+        <button class="btn btn-p"><i class="fa-solid fa-list-check"></i> Start checklist</button>
+      </form>
+      <p class="text-[11px] text-slate-400">Setting a last working day on someone (Team → Edit) starts their exit checklist.</p>
+      <div id="checklistCards" class="grid gap-3 md:grid-cols-2"></div>
+    </section>
+
+    <!-- DOCUMENTS -->
+    <section id="p-docs" class="space-y-3" hidden>
+      <form class="bg-white border border-slate-700 rounded-2xl p-4 grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] items-end" onsubmit="uploadDoc(event)">
+        <div id="docWhoWrap" hidden><label class="lbl" for="docWho">Person</label><select id="docWho" class="inp" onchange="renderDocs()"></select></div>
+        <div><label class="lbl" for="docTitle">Document name *</label><input id="docTitle" required maxlength="120" placeholder="e.g. PAN card" class="inp"></div>
+        <div><label class="lbl" for="docFile">File (PDF, JPEG or PNG, 2 MB) *</label><input id="docFile" type="file" required accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" class="inp"></div>
+        <button id="docSave" class="btn btn-p justify-center"><i class="fa-solid fa-upload"></i> Upload</button>
+      </form>
+      <div class="bg-white border border-slate-700 rounded-2xl overflow-x-auto">
+        <table class="w-full"><thead><tr><th class="th">Document</th><th class="th">Whose</th><th class="th">Uploaded</th><th class="th">Size</th><th class="th"></th></tr></thead>
+        <tbody id="docBody"></tbody></table>
+      </div>
+      <p class="text-[11px] text-slate-400">Only the person and admins can see these.</p>
+    </section>
+  </main>
+
+  <!-- MODAL: EDIT PERSON (admin) -->
+  <div id="personModal" class="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <form onsubmit="savePerson(event)" class="bg-white border border-slate-700 w-full max-w-lg rounded-2xl shadow-2xl p-6 space-y-3 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center"><h3 id="personTitle" class="text-sm font-bold text-slate-100"></h3>
+        <button type="button" onclick="closeModal('personModal')" aria-label="Close" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button></div>
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div><label class="lbl" for="pTeam">Team</label><input id="pTeam" maxlength="80" list="teamList" class="inp"><datalist id="teamList"></datalist></div>
+        <div><label class="lbl" for="pReports">Reports to</label><select id="pReports" class="inp"></select></div>
+        <div><label class="lbl" for="pWork">Work email</label><input id="pWork" type="email" maxlength="120" class="inp"></div>
+        <div><label class="lbl" for="pJoin">Joined on</label><input id="pJoin" type="date" class="inp"></div>
+        <div><label class="lbl" for="pExit">Last working day</label><input id="pExit" type="date" class="inp"></div>
+        <div><label class="lbl" for="pReason">Reason for leaving</label><input id="pReason" maxlength="300" class="inp"></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2"><button type="button" class="btn btn-s" onclick="closeModal('personModal')">Cancel</button><button class="btn btn-p">Save</button></div>
+    </form>
+  </div>
+
+  <!-- MODAL: ADD LEAVE -->
+  <div id="leaveModal" class="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <form onsubmit="saveLeave(event)" class="bg-white border border-slate-700 w-full max-w-md rounded-2xl shadow-2xl p-6 space-y-3">
+      <div class="flex justify-between items-center"><h3 class="text-sm font-bold text-slate-100">Add leave</h3>
+        <button type="button" onclick="closeModal('leaveModal')" aria-label="Close" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button></div>
+      <div id="lWhoWrap"><label class="lbl" for="lWho">Who</label><select id="lWho" class="inp"></select></div>
+      <div><label class="lbl" for="lKind">Type</label><select id="lKind" class="inp"></select></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="lbl" for="lStart">From *</label><input id="lStart" type="date" required class="inp"></div>
+        <div><label class="lbl" for="lEnd">To *</label><input id="lEnd" type="date" required class="inp"></div>
+      </div>
+      <div><label class="lbl" for="lNote">Note</label><input id="lNote" maxlength="300" class="inp"></div>
+      <p id="lDays" class="text-xs text-slate-400"></p>
+      <div class="flex justify-end gap-2"><button type="button" class="btn btn-s" onclick="closeModal('leaveModal')">Cancel</button><button class="btn btn-p">Add</button></div>
+    </form>
+  </div>
+
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
+
+  <script>
+    const KIND_LABEL = { leave: 'Leave', sick: 'Sick leave', travel: 'Travel', wfe: 'Work from elsewhere', unavailable: 'Unavailable' };
+    let S = null;
+    let tab = 'team';
+    let month = new Date(); month.setDate(1);
+    let editingId = null;
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const isAdmin = () => S.me.role === 'admin';
+    const isStaff = () => S.me.role !== 'employee';
+    const nameOf = (id) => S.people.find((p) => p.id === id)?.name || '—';
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const today = iso(new Date());
+    const fmt = (s) => s ? new Date(s + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    const current = (p) => p.active && (!p.exitDate || p.exitDate >= today);
+
+    async function api(method, body, query = '') {
+      const res = await fetch('/api/people' + query, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) { location.href = '/payouts.html?next=people'; throw new Error('Please sign in'); }
+      if (res.status === 403 && method === 'GET') { location.href = '/payouts.html'; throw new Error('Please sign in'); }
+      if (!res.ok) throw new Error(data.error || 'Something went wrong, please try again');
+      return data;
+    }
+    async function act(body, okMsg) {
+      try { S = await api('POST', body); render(); if (okMsg) toast(okMsg, 'success'); return true; }
+      catch (e) { if (e.message !== 'Please sign in') toast(e.message, 'error'); return false; }
+    }
+    function toast(msg, type = 'info') {
+      const cls = type === 'success' ? 'border-emerald-500 text-emerald-700' : type === 'error' ? 'border-red-500 text-red-700' : 'border-blue-500 text-blue-700';
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto bg-white border ${cls} px-4 py-2.5 rounded-xl shadow-xl text-xs font-medium`;
+      el.setAttribute('role', 'status');
+      el.textContent = msg;
+      $('toastContainer').appendChild(el);
+      setTimeout(() => el.remove(), 3500);
+    }
+    function closeModal(id) { $(id).classList.add('hidden'); }
+    async function logout() { await fetch('/api/logout', { method: 'POST' }).catch(() => {}); location.href = '/payouts.html'; }
+
+    // Working days in [start, end]: weekdays that aren't company holidays.
+    function workingDays(start, end) {
+      const hol = new Set(S.holidays.map((h) => h.day));
+      let n = 0;
+      for (let d = new Date(start + 'T00:00'); iso(d) <= end; d.setDate(d.getDate() + 1)) {
+        const w = d.getDay();
+        if (w !== 0 && w !== 6 && !hol.has(iso(d))) n++;
+      }
+      return n;
+    }
+
+    function render() {
+      $('currentUser').innerText = S.me.email;
+      renderModules($('moduleNav'), { role: S.me.role, ptLinked: S.me.ptLinked, extraRoles: S.me.extraRoles, current: 'people' });
+      const tabs = [['team', 'Team'], ['leave', 'Leave calendar'], ['holidays', 'Holidays'], ...(isStaff() ? [['checklists', 'Onboarding & exits']] : []), ['docs', isAdmin() ? 'Documents' : 'My documents']];
+      $('tabs').innerHTML = tabs.map(([k, l]) => `<button role="tab" class="tab" aria-selected="${k === tab}" onclick="showTab('${k}')">${l}</button>`).join('');
+      for (const [k] of tabs) $('p-' + k).hidden = k !== tab;
+      ({ team: renderTeam, leave: renderLeave, holidays: renderHolidays, checklists: renderChecklists, docs: renderDocs })[tab]();
+    }
+    function showTab(k) { tab = k; try { localStorage.setItem('peopleTab', k); } catch {} render(); }
+
+    // TEAM
+    function renderTeam() {
+      const q = $('teamSearch').value.trim().toLowerCase();
+      const rows = S.people.filter((p) => ($('showExited').checked || current(p))
+        && (!q || `${p.name} ${p.team} ${p.email} ${p.workEmail}`.toLowerCase().includes(q)));
+      $('teamBody').innerHTML = rows.map((p) => {
+        const status = !p.active ? '<span class="text-slate-500">Login off</span>'
+          : p.exitDate && p.exitDate < today ? `<span class="text-slate-500">Left ${fmt(p.exitDate)}</span>`
+          : p.exitDate ? `<span class="text-amber-400">Leaving ${fmt(p.exitDate)}</span>` : '<span class="text-emerald-400">Active</span>';
+        return `<tr><td class="td font-semibold">${esc(p.name)}<div class="text-[11px] text-slate-500 capitalize">${esc(p.role)}</div></td>
+          <td class="td">${esc(p.team)}</td><td class="td">${p.reportsTo ? esc(nameOf(p.reportsTo)) : ''}</td>
+          <td class="td">${p.workEmail ? `<a class="text-blue-600 underline" href="mailto:${esc(p.workEmail)}">${esc(p.workEmail)}</a>` : ''}</td>
+          <td class="td whitespace-nowrap">${esc(p.phone)}</td><td class="td whitespace-nowrap">${fmt(p.joinDate)}</td>
+          <td class="td whitespace-nowrap">${status}${p.exitReason ? `<div class="text-[11px] text-slate-500">${esc(p.exitReason)}</div>` : ''}</td>
+          <td class="td">${isAdmin() ? `<button class="btn btn-s" onclick="openPerson(${p.id})"><i class="fa-solid fa-pen"></i> Edit</button>` : ''}</td></tr>`;
+      }).join('') || '<tr><td class="td text-slate-500" colspan="8">Nobody matches.</td></tr>';
+    }
+    function openPerson(id) {
+      const p = S.people.find((x) => x.id === id);
+      editingId = id;
+      $('personTitle').innerText = p.name;
+      $('pTeam').value = p.team; $('pWork').value = p.workEmail; $('pJoin').value = p.joinDate || ''; $('pExit').value = p.exitDate || ''; $('pReason').value = p.exitReason;
+      $('teamList').innerHTML = [...new Set(S.people.map((x) => x.team).filter(Boolean))].map((t) => `<option value="${esc(t)}">`).join('');
+      $('pReports').innerHTML = '<option value="">—</option>' + S.people.filter((x) => x.id !== id && current(x)).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+      $('pReports').value = p.reportsTo || '';
+      $('personModal').classList.remove('hidden');
+    }
+    async function savePerson(e) {
+      e.preventDefault();
+      const ok = await act({ action: 'savePerson', id: editingId, team: $('pTeam').value, reportsTo: $('pReports').value || null, workEmail: $('pWork').value,
+        joinDate: $('pJoin').value, exitDate: $('pExit').value, exitReason: $('pReason').value }, 'Saved');
+      if (ok) closeModal('personModal');
+    }
+
+    // LEAVE
+    function shiftMonth(n) { if (n) month.setMonth(month.getMonth() + n); else { month = new Date(); month.setDate(1); } renderLeave(); }
+    function renderLeave() {
+      const pick = $('leaveWho');
+      const keep = pick.value;
+      pick.innerHTML = '<option value="">Everyone</option>' + S.people.filter(current).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+      pick.value = keep;
+      const who = Number(pick.value) || null;
+      $('legend').innerHTML = S.kinds.map((k) => `<span class="chip k-${k}">${KIND_LABEL[k]}</span>`).join('') + '<span class="chip" style="background:#fef3c7;color:#92400e">Holiday</span>';
+      $('monthTitle').innerText = month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+      const first = iso(month);
+      const last = iso(new Date(month.getFullYear(), month.getMonth() + 1, 0));
+      const leaves = S.leaves.filter((l) => l.start <= last && l.end >= first && (!who || l.userId === who));
+      const hol = Object.fromEntries(S.holidays.map((h) => [h.day, h.name]));
+      const cells = [];
+      const lead = (month.getDay() + 6) % 7;
+      for (let i = 0; i < lead; i++) cells.push('<div></div>');
+      for (let d = new Date(month); d.getMonth() === month.getMonth(); d.setDate(d.getDate() + 1)) {
+        const s = iso(d);
+        const off = d.getDay() === 0 || d.getDay() === 6 || hol[s];
+        const chips = leaves.filter((l) => l.start <= s && l.end >= s)
+          .map((l) => `<span class="chip k-${l.kind}" title="${esc(nameOf(l.userId))}: ${KIND_LABEL[l.kind]}${l.note ? ' – ' + esc(l.note) : ''}">${esc(nameOf(l.userId).split(' ')[0])}</span>`).join('');
+        cells.push(`<div class="day${off ? ' off' : ''}${s === today ? ' today' : ''}"><span class="text-[11px] font-semibold text-slate-500">${d.getDate()}</span>
+          ${hol[s] ? `<span class="chip" style="background:#fef3c7;color:#92400e" title="${esc(hol[s])}">${esc(hol[s])}</span>` : ''}${chips}</div>`);
+      }
+      $('calendar').innerHTML = cells.join('');
+      $('leaveBody').innerHTML = leaves.map((l) => `<tr><td class="td font-semibold">${esc(nameOf(l.userId))}</td><td class="td"><span class="chip k-${l.kind} w-fit">${KIND_LABEL[l.kind]}</span></td>
+        <td class="td whitespace-nowrap">${fmt(l.start)}${l.end !== l.start ? ' – ' + fmt(l.end) : ''}</td><td class="td">${workingDays(l.start, l.end)}</td><td class="td">${esc(l.note)}</td>
+        <td class="td">${isAdmin() || l.userId === S.me.id ? `<button class="text-slate-400 hover:text-red-600" aria-label="Delete" onclick="deleteLeave(${l.id})"><i class="fa-solid fa-trash"></i></button>` : ''}</td></tr>`).join('')
+        || '<tr><td class="td text-slate-500" colspan="6">No leave this month.</td></tr>';
+    }
+    function openLeave() {
+      $('lWhoWrap').hidden = !isAdmin();
+      $('lWho').innerHTML = S.people.filter(current).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+      $('lWho').value = S.me.id;
+      $('lKind').innerHTML = S.kinds.map((k) => `<option value="${k}">${KIND_LABEL[k]}</option>`).join('');
+      $('lStart').value = $('lEnd').value = today; $('lNote').value = '';
+      leaveDays();
+      $('leaveModal').classList.remove('hidden');
+    }
+    function leaveDays() {
+      const a = $('lStart').value, b = $('lEnd').value;
+      $('lDays').innerText = a && b && b >= a ? `${workingDays(a, b)} working day(s), not counting weekends and holidays` : '';
+    }
+    $('lStart').addEventListener('change', () => { if (!$('lEnd').value || $('lEnd').value < $('lStart').value) $('lEnd').value = $('lStart').value; leaveDays(); });
+    $('lEnd').addEventListener('change', leaveDays);
+    async function saveLeave(e) {
+      e.preventDefault();
+      const ok = await act({ action: 'addLeave', userId: isAdmin() ? $('lWho').value : null, kind: $('lKind').value, start: $('lStart').value, end: $('lEnd').value, note: $('lNote').value }, 'Leave added');
+      if (ok) closeModal('leaveModal');
+    }
+    function deleteLeave(id) { if (confirm('Delete this leave entry?')) act({ action: 'deleteLeave', id }, 'Deleted'); }
+
+    // HOLIDAYS, by financial year (April to March)
+    const fyOf = (s) => { const [y, m] = s.split('-').map(Number); return m >= 4 ? y : y - 1; };
+    function renderHolidays() {
+      $('holidayForm').hidden = !isAdmin();
+      const pick = $('fyPick');
+      const years = [...new Set([fyOf(today), fyOf(today) + 1, ...S.holidays.map((h) => fyOf(h.day))])].sort();
+      const keep = pick.value || String(fyOf(today));
+      pick.innerHTML = years.map((y) => `<option value="${y}">FY ${y}–${String(y + 1).slice(2)}</option>`).join('');
+      pick.value = keep;
+      const rows = S.holidays.filter((h) => fyOf(h.day) === Number(pick.value));
+      $('holidayBody').innerHTML = rows.map((h) => `<tr class="${h.day < today ? 'text-slate-500' : ''}"><td class="td whitespace-nowrap">${fmt(h.day)}</td>
+        <td class="td">${new Date(h.day + 'T00:00').toLocaleDateString('en-IN', { weekday: 'long' })}</td><td class="td font-semibold">${esc(h.name)}</td>
+        <td class="td">${isAdmin() ? `<button class="text-slate-400 hover:text-red-600" aria-label="Delete" onclick="deleteHoliday('${h.day}')"><i class="fa-solid fa-trash"></i></button>` : ''}</td></tr>`).join('')
+        || `<tr><td class="td text-slate-500" colspan="4">No holidays listed for this year${isAdmin() ? ' yet. Add them above.' : '.'}</td></tr>`;
+    }
+    async function addHoliday(e) {
+      e.preventDefault();
+      if (await act({ action: 'addHoliday', day: $('hDay').value, name: $('hName').value }, 'Holiday added')) { $('hName').value = ''; $('fyPick').value = String(fyOf($('hDay').value)); renderHolidays(); }
+    }
+    function deleteHoliday(day) { if (confirm('Delete this holiday?')) act({ action: 'deleteHoliday', day }, 'Deleted'); }
+
+    // ONBOARDING & EXITS
+    function renderChecklists() {
+      $('startForm').hidden = !isAdmin();
+      $('startWho').innerHTML = S.people.filter((p) => p.active).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+      const lists = [...S.checklists].sort((a, b) => a.items.every((i) => i.done) - b.items.every((i) => i.done));
+      $('checklistCards').innerHTML = lists.map((c) => {
+        const done = c.items.filter((i) => i.done).length;
+        const pct = c.items.length ? Math.round(done / c.items.length * 100) : 0;
+        return `<div class="bg-white border border-slate-700 rounded-2xl p-4 space-y-2">
+          <div class="flex justify-between items-start gap-2"><div><div class="font-bold text-slate-100">${esc(nameOf(c.userId))}</div>
+            <div class="text-xs text-slate-500">${c.kind === 'exit' ? 'Exit' : 'Onboarding'} · ${done} of ${c.items.length} done</div></div>
+            ${isAdmin() ? `<button class="text-slate-400 hover:text-red-600" aria-label="Delete checklist" onclick="deleteChecklist(${c.userId}, '${c.kind}')"><i class="fa-solid fa-trash"></i></button>` : ''}</div>
+          <div class="h-1.5 bg-slate-800 rounded-full"><div class="h-1.5 rounded-full ${c.kind === 'exit' ? 'bg-amber-500' : 'bg-emerald-500'}" style="width:${pct}%"></div></div>
+          <ul class="space-y-1">${c.items.map((it, i) => `<li class="flex items-center gap-2 text-sm">
+            <input type="checkbox" id="ck-${c.userId}-${c.kind}-${i}" ${it.done ? 'checked' : ''} ${isAdmin() ? '' : 'disabled'} onchange="checkItem(${c.userId}, '${c.kind}', ${i})">
+            <label for="ck-${c.userId}-${c.kind}-${i}" class="flex-1 ${it.done ? 'line-through text-slate-500' : ''}">${esc(it.label)}${it.done && it.doneAt ? ` <span class="text-[11px] no-underline text-slate-500">(${fmt(it.doneAt)}, ${esc(it.doneBy || '')})</span>` : ''}</label>
+            ${isAdmin() ? `<button class="text-slate-400 hover:text-red-600 text-xs" aria-label="Remove step" onclick="removeItem(${c.userId}, '${c.kind}', ${i})"><i class="fa-solid fa-xmark"></i></button>` : ''}</li>`).join('')}</ul>
+          ${isAdmin() ? `<form class="flex gap-2" onsubmit="addItem(event, ${c.userId}, '${c.kind}')"><input maxlength="120" placeholder="Add a step" class="inp" aria-label="New step"><button class="btn btn-s">Add</button></form>` : ''}
+        </div>`;
+      }).join('') || '<p class="text-sm text-slate-500">No checklists yet.</p>';
+    }
+    function startChecklist(e) { e.preventDefault(); act({ action: 'checklist', op: 'start', userId: $('startWho').value, kind: $('startKind').value }, 'Checklist started'); }
+    function checkItem(userId, kind, index) { act({ action: 'checklist', op: 'toggle', userId, kind, index }); }
+    function removeItem(userId, kind, index) { if (confirm('Remove this step?')) act({ action: 'checklist', op: 'remove', userId, kind, index }); }
+    function addItem(e, userId, kind) { e.preventDefault(); const label = e.target.querySelector('input').value; act({ action: 'checklist', op: 'add', userId, kind, label }); }
+    function deleteChecklist(userId, kind) { if (confirm('Delete this whole checklist?')) act({ action: 'deleteChecklist', userId, kind }, 'Deleted'); }
+
+    // DOCUMENTS
+    function renderDocs() {
+      $('docWhoWrap').hidden = !isAdmin();
+      const pick = $('docWho');
+      if (isAdmin() && !pick.options.length) {
+        pick.innerHTML = S.people.filter((p) => p.active).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+        pick.value = S.me.id;
+      }
+      const who = isAdmin() ? Number(pick.value) : S.me.id;
+      const rows = S.documents.filter((d) => d.userId === who);
+      $('docBody').innerHTML = rows.map((d) => `<tr><td class="td font-semibold"><a class="text-blue-600 underline" href="/api/people?doc=${d.id}" target="_blank" rel="noopener">${esc(d.title)}</a></td>
+        <td class="td">${esc(nameOf(d.userId))}</td><td class="td whitespace-nowrap">${fmt(d.uploaded)}</td><td class="td">${(d.size / 1024).toFixed(0)} KB</td>
+        <td class="td"><button class="text-slate-400 hover:text-red-600" aria-label="Delete" onclick="deleteDoc(${d.id})"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')
+        || '<tr><td class="td text-slate-500" colspan="5">No documents yet.</td></tr>';
+    }
+    async function uploadDoc(e) {
+      e.preventDefault();
+      const file = $('docFile').files[0];
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) return toast('The file must be 2 MB or smaller', 'error');
+      $('docSave').disabled = true;
+      const data = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(file); });
+      if (await act({ action: 'uploadDoc', userId: isAdmin() ? $('docWho').value : null, title: $('docTitle').value, data }, 'Uploaded')) { $('docTitle').value = ''; $('docFile').value = ''; }
+      $('docSave').disabled = false;
+    }
+    function deleteDoc(id) { if (confirm('Delete this document?')) act({ action: 'deleteDoc', id }, 'Deleted'); }
+
+    (async () => {
+      try { tab = localStorage.getItem('peopleTab') || 'team'; } catch {}
+      try { S = await api('GET'); } catch (e) { if (e.message !== 'Please sign in') toast(e.message, 'error'); return; }
+      if (tab === 'checklists' && !isStaff()) tab = 'team';
+      render();
+    })();
+  </script>
+</body>
+</html>

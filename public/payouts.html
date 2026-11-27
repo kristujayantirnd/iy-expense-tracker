@@ -1432,6 +1432,7 @@ function doPost(e) {
         const next = data.role === 'finance' ? null : new URLSearchParams(location.search).get('next');
         if (['project-tracker', 'projects'].includes(next)) { location.href = '/projects.html'; return; }
         if (next === 'priorities' && data.role !== 'employee') { location.href = '/priorities.html'; return; }
+        if (next === 'people') { location.href = '/people.html'; return; }
         if (next === 'receivables' && (data.role !== 'employee' || data.extraRoles.includes('finance_admin'))) { location.href = '/receivables.html'; return; }
         if (next === 'revenue' && (data.role !== 'employee' || data.extraRoles.includes('finance_admin'))) { location.href = '/revenue.html'; return; }
         if (data.role === 'management') { location.href = '/'; return; } // Management's home is the Expense Dashboard

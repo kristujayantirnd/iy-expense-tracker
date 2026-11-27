@@ -371,3 +371,52 @@ alter table ps_items add column if not exists split_category_id int references r
 alter table ps_products add column if not exists split_category_id int references revenue_split_categories(id) on delete set null;
 update ps_items i set split_category_id = p.split_category_id from ps_products p where p.id = i.product_id and p.split_category_id is not null and i.split_category_id is null;
 update ps_products set split_category_id = null where split_category_id is not null;
+
+-- People (Phase 1 of the Internal Tracker integration). users stays the one employee list;
+-- these are its HR fields. reports_to is another login; exit_date is the last working day.
+alter table users add column if not exists team text not null default '';
+alter table users add column if not exists reports_to int references users(id) on delete set null;
+alter table users add column if not exists work_email text not null default '';
+alter table users add column if not exists join_date date;
+alter table users add column if not exists exit_date date;
+alter table users add column if not exists exit_reason text not null default '';
+
+-- Leave calendar: kind = leave | sick | travel | wfe (work from elsewhere) | unavailable.
+create table if not exists leaves (
+  id serial primary key,
+  user_id int not null references users(id) on delete cascade,
+  kind text not null check (kind in ('leave', 'sick', 'travel', 'wfe', 'unavailable')),
+  start_date date not null,
+  end_date date not null check (end_date >= start_date),
+  note text not null default '',
+  created_by int references users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists leaves_dates on leaves (start_date, end_date);
+
+-- Company holidays (leave day counts skip these and weekends).
+create table if not exists holidays (
+  day date primary key,
+  name text not null
+);
+
+-- Onboarding / exit checklist per person: items = [{ "label", "done", "doneAt", "doneBy" }].
+create table if not exists hr_checklists (
+  user_id int not null references users(id) on delete cascade,
+  kind text not null check (kind in ('onboarding', 'exit')),
+  items jsonb not null default '[]',
+  updated_at timestamptz not null default now(),
+  primary key (user_id, kind)
+);
+
+-- Personal documents (PDF / JPEG / PNG, 2 MB) in private Vercel Blob storage.
+create table if not exists hr_documents (
+  id serial primary key,
+  user_id int not null references users(id) on delete cascade,
+  title text not null,
+  pathname text not null,
+  content_type text not null,
+  size int not null,
+  uploaded_by int references users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
