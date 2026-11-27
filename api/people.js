@@ -17,7 +17,7 @@
 import { sql, requireUser, ptAccess, notifyToken } from './_lib.js';
 import { script } from './client-invoices.js';
 import { PT_URL } from './project-tracker.js';
-import { saInfo, answerInvitation, testAccess } from './_google.js';
+import { saInfo, saKeyProblem, answerInvitation, testAccess } from './_google.js';
 
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const MAIL_FROM = 'notifications@invincibleyou.world';
@@ -637,7 +637,7 @@ async function act(db, me, b) {
     }
     case 'googleTest': {
       adminOnly(me);
-      if (!saInfo()) throw new Bad('GOOGLE_SA_KEY is not set yet');
+      if (!saInfo()) throw new Bad(saKeyProblem());
       try { await testAccess(me.email); } catch (e) { throw new Bad(e.message); }
       return `Working: the dashboard can answer invitations in ${me.email}'s calendar, and so in everyone's.`;
     }

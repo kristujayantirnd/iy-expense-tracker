@@ -15,6 +15,16 @@ function saKey() {
     return null;
   }
 }
+// Why GOOGLE_SA_KEY can't be used, without revealing it (Settings, Email: Test)
+export function saKeyProblem() {
+  const raw = (process.env.GOOGLE_SA_KEY || '').trim();
+  if (!raw) return 'GOOGLE_SA_KEY is not set yet';
+  if (saKey()) return '';
+  let k = null;
+  try { k = JSON.parse(raw.startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8')); } catch {}
+  if (!k) return `GOOGLE_SA_KEY is set (${raw.length} characters, starting "${raw[0]}") but isn't the key file's text: paste the whole JSON file, from { to }`;
+  return `GOOGLE_SA_KEY is JSON but not a service account key (it has ${Object.keys(k).slice(0, 6).join(', ') || 'no fields'}): use Keys, Add key, JSON on the service account`;
+}
 export const saInfo = () => { const k = saKey(); return k ? { clientId: k.client_id, email: k.client_email } : null; };
 
 const tokens = new Map(); // `${person}|${scope}` -> { token, exp }, kept while this server instance runs
