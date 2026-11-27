@@ -68,20 +68,25 @@ export async function testAccess(person) {
   await gcal(person, `calendars/primary/events?maxResults=1&timeMin=${encodeURIComponent(new Date().toISOString())}`);
 }
 
-// Sets this person's answer (accepted, tentative, declined) on their own copy of an invitation, found by its iCalendar
-// id (the id Apps Script gives) near its start, and lets the organiser know, as if they had answered in Google Calendar.
-// A repeating event: only the occurrence at that start is answered.
-export async function answerInvitation(person, icalUid, start, allDay, response, comment = '') {
-  if (!['accepted', 'tentative', 'declined'].includes(response)) throw new Error('Pick Accept, Maybe or Decline');
-  const t = Date.parse(start);
+// One occurrence of an event in a calendar, found by its iCalendar id (the id Apps Script gives) near its start
+// (an ISO time, or a YYYY-MM-DD date for an all-day event), acting as `person`.
+async function findEvent(person, calendarId, icalUid, start, allDay) {
+  const t = Date.parse(allDay && /^\d{4}-\d{2}-\d{2}$/.test(start) ? start + 'T00:00:00+05:30' : start);
   const window = allDay ? [t - 864e5, t + 2 * 864e5] : [t - 6e4, t + 6e4];
   const find = async (timed) => {
     const q = new URLSearchParams({ iCalUID: icalUid, singleEvents: 'true', maxResults: '20', showDeleted: 'false' });
     if (timed) { q.set('timeMin', new Date(window[0]).toISOString()); q.set('timeMax', new Date(window[1]).toISOString()); }
-    return (await gcal(person, `calendars/primary/events?${q}`)).items || [];
+    return (await gcal(person, `calendars/${encodeURIComponent(calendarId)}/events?${q}`)).items || [];
   };
   const items = Number.isFinite(t) ? await find(true) : [];
-  const ev = items[0] || (await find(false))[0];
+  return items[0] || (await find(false))[0] || null;
+}
+
+// Sets this person's answer (accepted, tentative, declined) on their own copy of an invitation and lets the organiser
+// know, as if they had answered in Google Calendar. A repeating event: only the occurrence at that start is answered.
+export async function answerInvitation(person, icalUid, start, allDay, response, comment = '') {
+  if (!['accepted', 'tentative', 'declined'].includes(response)) throw new Error('Pick Accept, Maybe or Decline');
+  const ev = await findEvent(person, 'primary', icalUid, start, allDay);
   if (!ev) throw new Error('That invitation is no longer in their calendar');
   const attendees = ev.attendees || [];
   const me = attendees.find((a) => a.self) || attendees.find((a) => String(a.email).toLowerCase() === person.toLowerCase());
@@ -89,4 +94,35 @@ export async function answerInvitation(person, icalUid, start, allDay, response,
   me.responseStatus = response;
   if (comment) me.comment = comment;
   await gcal(person, `calendars/primary/events/${encodeURIComponent(ev.id)}?sendUpdates=all`, { method: 'PATCH', body: { attendees } });
+}
+
+// The details of one calendar entry, read as `person` (the calendar's owner, or notifications@ for an organisation calendar).
+const ist = (iso) => new Date(Date.parse(iso) + 5.5 * 36e5).toISOString();
+export async function eventDetails(person, calendarId, icalUid, start, allDay) {
+  const ev = await findEvent(person, calendarId, icalUid, start, allDay);
+  if (!ev) throw new Error('That entry is no longer in the calendar');
+  const isAllDay = Boolean(ev.start?.date);
+  const endDate = isAllDay ? new Date(Date.parse(ev.end.date + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10) : ist(ev.end.dateTime).slice(0, 10);
+  return {
+    eventId: ev.id, title: ev.summary || '(no title)', description: ev.description || '', location: ev.location || '', link: ev.htmlLink || '', meet: ev.hangoutLink || '',
+    allDay: isAllDay, date: isAllDay ? ev.start.date : ist(ev.start.dateTime).slice(0, 10), endDate,
+    start: isAllDay ? '' : ist(ev.start.dateTime).slice(11, 16), end: isAllDay ? '' : ist(ev.end.dateTime).slice(11, 16),
+    private: ['private', 'confidential'].includes(ev.visibility), recurring: Boolean(ev.recurringEventId),
+    organizer: { email: ev.organizer?.email || '', name: ev.organizer?.displayName || '', self: Boolean(ev.organizer?.self) },
+    guests: (ev.attendees || []).filter((a) => !a.resource).map((a) => ({ email: a.email, name: a.displayName || '', status: a.responseStatus || 'needsAction', organizer: Boolean(a.organizer) })),
+  };
+}
+
+// Changes one occurrence (title, description, location, date and time) as `person`, who must be its organiser, and
+// tells the guests. ch: { title, description, location, allDay, date, endDate, start, end } (India time).
+export async function editEvent(person, calendarId, eventId, ch) {
+  const body = { summary: ch.title, description: ch.description, location: ch.location };
+  if (ch.allDay) {
+    const after = new Date(Date.parse(ch.endDate + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
+    Object.assign(body, { start: { date: ch.date, dateTime: null }, end: { date: after, dateTime: null } });
+  } else {
+    Object.assign(body, { start: { dateTime: `${ch.date}T${ch.start}:00+05:30`, timeZone: 'Asia/Kolkata', date: null },
+      end: { dateTime: `${ch.endDate}T${ch.end}:00+05:30`, timeZone: 'Asia/Kolkata', date: null } });
+  }
+  await gcal(person, `calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=all`, { method: 'PATCH', body });
 }

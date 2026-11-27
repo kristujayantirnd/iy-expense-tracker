@@ -362,6 +362,30 @@
     </div>
   </div>
 
+  <!-- MODAL: A GOOGLE CALENDAR ENTRY (view, and edit for its organiser) -->
+  <div id="entryModal" class="fixed inset-0 bg-black/40 z-50 hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeModal('entryModal')">
+    <div class="card w-full max-w-lg p-5 space-y-3 max-h-[88vh] overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="entryTitle">
+      <div class="flex justify-between items-start gap-2"><div><h3 id="entryTitle" class="text-lg font-semibold text-slate-100"></h3><p id="entryCal" class="text-xs text-slate-500"></p></div>
+        <button type="button" onclick="closeModal('entryModal')" aria-label="Close" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button></div>
+      <div id="entryView" class="space-y-2 text-sm text-slate-200"></div>
+      <form id="entryForm" class="space-y-3 hidden" onsubmit="saveEntry(event)">
+        <div><label class="lbl" for="enTitle">Title *</label><input id="enTitle" required maxlength="300" class="inp"></div>
+        <label class="flex items-center gap-2 text-sm text-slate-200"><input id="enAllDay" type="checkbox" onchange="entryTimes()"> All day</label>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="lbl" for="enDate">Start date *</label><input id="enDate" type="date" required class="inp"></div>
+          <div class="enTime"><label class="lbl" for="enStart">Start time *</label><input id="enStart" type="time" class="inp"></div>
+          <div><label class="lbl" for="enEndDate">End date *</label><input id="enEndDate" type="date" required class="inp"></div>
+          <div class="enTime"><label class="lbl" for="enEnd">End time *</label><input id="enEnd" type="time" class="inp"></div>
+        </div>
+        <div><label class="lbl" for="enLocation">Location</label><input id="enLocation" maxlength="300" class="inp"></div>
+        <div><label class="lbl" for="enDesc">Description</label><textarea id="enDesc" rows="4" maxlength="8000" class="inp"></textarea></div>
+        <p id="enNote" class="text-xs text-slate-400"></p>
+        <div class="flex gap-2"><button id="enSave" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save to Google Calendar</button>
+          <button type="button" class="btn" onclick="showEntry()">Cancel</button></div>
+      </form>
+    </div>
+  </div>
+
   <!-- MODAL: EDIT PERSON (admin) -->
   <div id="personModal" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4 hidden">
     <form onsubmit="savePerson(event)" class="card w-full max-w-lg p-5 space-y-3 max-h-[90vh] overflow-y-auto">
@@ -631,6 +655,63 @@
       return calEvents[m];
     }
     const PEOPLE_COLOR = '#0e7490';
+    let evRefs = [];   // the Google Calendar entries drawn on the calendar, for openEntry(index)
+    let entry = null;  // the entry open in the pop-up: { ref, d }
+    const entryQuery = (e) => ({ src: e.person ? 'p:' + e.person : 'org:' + e.cal, uid: e.id, at: e.at, allDay: e.time ? '' : '1' });
+    async function openEntry(i) {
+      const e = evRefs[i];
+      if (!e) return;
+      const label = e.person ? nameOf(e.person) + "'s calendar" : S.orgCalendars[e.cal]?.label;
+      $('entryTitle').innerText = e.title; $('entryCal').innerText = label;
+      $('entryForm').classList.add('hidden'); $('entryView').classList.remove('hidden');
+      const basic = `<p><i class="fa-regular fa-clock text-slate-400 w-5"></i>${esc(e.start === e.end ? fmt(e.start) : fmt(e.start) + ' – ' + fmt(e.end))}${e.time ? ', ' + esc(e.time) : ' (all day)'}</p>`;
+      entry = { ref: e, d: null };
+      if (!e.id) { $('entryView').innerHTML = basic + '<p class="text-xs text-slate-400">More details show once the notifications script is updated (Settings, Email).</p>'; openModal('entryModal'); return; }
+      $('entryView').innerHTML = basic + '<p class="text-xs text-slate-400">Reading Google Calendar…</p>';
+      openModal('entryModal');
+      try {
+        entry.d = await call('/api/people?entry=1&' + new URLSearchParams(entryQuery(e)), 'GET');
+        if (entry.ref === e) showEntry();
+      } catch (err) { if (entry.ref === e) $('entryView').innerHTML = basic + `<p class="text-sm text-red-700">${esc(err.message)}</p>`; }
+    }
+    function showEntry() {
+      const d = entry.d;
+      $('entryForm').classList.add('hidden'); $('entryView').classList.remove('hidden');
+      $('entryTitle').innerText = d.title;
+      const when = d.allDay ? (d.date === d.endDate ? fmt(d.date) : `${fmt(d.date)} – ${fmt(d.endDate)}`) + ' (all day)'
+        : d.date === d.endDate ? `${fmt(d.date)}, ${d.start} – ${d.end}` : `${fmt(d.date)} ${d.start} – ${fmt(d.endDate)} ${d.end}`;
+      if (d.private) { $('entryView').innerHTML = `<p><i class="fa-regular fa-clock text-slate-400 w-5"></i>${esc(when)}</p><p class="text-xs text-slate-400">A private entry: only its owner sees the details.</p>`; return; }
+      const STATUS = { accepted: ['fa-circle-check text-emerald-600', 'Going'], declined: ['fa-circle-xmark text-red-600', 'Not going'], tentative: ['fa-circle-question text-amber-500', 'Maybe'], needsAction: ['fa-circle text-slate-400', 'Not answered'] };
+      $('entryView').innerHTML = `<p><i class="fa-regular fa-clock text-slate-400 w-5"></i>${esc(when)}${d.recurring ? ' <span class="text-xs text-slate-500">(repeating)</span>' : ''}</p>
+        ${d.location ? `<p><i class="fa-solid fa-location-dot text-slate-400 w-5"></i>${esc(d.location)}</p>` : ''}
+        ${d.meet ? `<p><i class="fa-solid fa-video text-slate-400 w-5"></i><a class="text-blue-600 underline" href="${esc(d.meet)}" target="_blank" rel="noopener">Join the video call</a></p>` : ''}
+        ${d.description ? `<div class="whitespace-pre-wrap break-words border-l-2 border-slate-700 pl-3 text-slate-300">${esc(d.description.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ''))}</div>` : ''}
+        ${d.organizer.email ? `<p class="text-xs text-slate-400">Organiser: ${esc(d.organizer.name || d.organizer.email)}</p>` : ''}
+        ${d.guests.length ? `<div><div class="text-xs font-semibold text-slate-400 mb-1">${d.guests.length} guest${d.guests.length === 1 ? '' : 's'}</div><ul class="space-y-0.5">${d.guests.map((g) => `<li class="text-xs"><i class="fa-solid ${STATUS[g.status]?.[0] || STATUS.needsAction[0]} w-4" title="${STATUS[g.status]?.[1] || ''}"></i>${esc(g.name || g.email)}${g.organizer ? ' <span class="text-slate-500">(organiser)</span>' : ''} <span class="text-slate-500">· ${STATUS[g.status]?.[1] || ''}</span></li>`).join('')}</ul></div>` : ''}
+        <div class="flex flex-wrap gap-2 pt-1">${d.canEdit ? '<button type="button" class="btn-primary" onclick="editEntry()"><i class="fa-solid fa-pen"></i>Edit</button>' : ''}
+          ${d.link ? `<a class="btn" href="${esc(d.link)}" target="_blank" rel="noopener"><i class="fa-regular fa-calendar"></i>Open in Google Calendar</a>` : ''}</div>
+        ${d.why ? `<p class="text-xs text-slate-400">${esc(d.why)}.</p>` : ''}`;
+    }
+    function entryTimes() { const on = !$('enAllDay').checked; document.querySelectorAll('.enTime').forEach((el) => { el.hidden = !on; el.querySelector('input').required = on; }); }
+    function editEntry() {
+      const d = entry.d;
+      $('enTitle').value = d.title; $('enAllDay').checked = d.allDay; $('enDate').value = d.date; $('enEndDate').value = d.endDate;
+      $('enStart').value = d.start || '09:00'; $('enEnd').value = d.end || '10:00'; $('enLocation').value = d.location; $('enDesc').value = d.description;
+      $('enNote').innerText = (d.recurring ? 'A repeating event: only this occurrence changes. ' : '') + (d.guests.length > 1 ? 'The guests get Google\'s usual update email.' : '');
+      entryTimes();
+      $('entryView').classList.add('hidden'); $('entryForm').classList.remove('hidden');
+    }
+    async function saveEntry(ev) {
+      ev.preventDefault();
+      $('enSave').disabled = true;
+      const ok = await act({ action: 'editEntry', ...entryQuery(entry.ref), isAllDay: $('enAllDay').checked, title: $('enTitle').value, date: $('enDate').value, endDate: $('enEndDate').value,
+        start: $('enStart').value, end: $('enEnd').value, location: $('enLocation').value, description: $('enDesc').value }, 'Saved to Google Calendar');
+      $('enSave').disabled = false;
+      if (!ok) return;
+      closeModal('entryModal');
+      Object.keys(calEvents).forEach((m) => delete calEvents[m]); // read the calendars again
+      renderLeave();
+    }
     const dayItems = {};
     function openDay(day) {
       $('dayTitle').innerText = new Date(day + 'T00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -684,6 +765,7 @@
       $('monthTitle').innerText = month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
       const first = iso(month);
       const ev = monthEvents(first.slice(0, 7));
+      evRefs = [];
       const last = iso(new Date(month.getFullYear(), month.getMonth() + 1, 0));
       const leaves = isShown('leave') ? S.leaves.filter((l) => l.status === 'approved' && l.start <= last && l.end >= first) : [];
       const hol = isShown('holidays') ? Object.fromEntries(S.holidays.map((h) => [h.day, h.name])) : {};
@@ -703,7 +785,7 @@
             const [label, color] = e.person ? [nameOf(e.person), PEOPLE_COLOR] : [S.orgCalendars[e.cal].label, S.orgCalendars[e.cal].color];
             const time = e.time && e.start === s ? e.time + ' ' : '';
             const text = e.person ? `${nameOf(e.person).split(' ')[0]} ${time}${e.title}` : `${time}${e.title}`;
-            return `<span class="chip" style="${calStyle(color)}" title="${esc(`${label}: ${time}${e.title}`)}">${esc(text)}</span>`;
+            return `<button type="button" class="chip text-left w-full" style="${calStyle(color)}" title="${esc(`${label}: ${time}${e.title}`)}" onclick="openEntry(${evRefs.push(e) - 1})">${esc(text)}</button>`;
           });
         const items = [...(hol[s] ? [`<span class="chip k-hol" title="${esc(hol[s])}">${esc(hol[s])}</span>`] : []), ...chipList, ...other];
         dayItems[s] = items;

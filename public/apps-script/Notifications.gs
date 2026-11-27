@@ -150,7 +150,7 @@ function events_(b) {
         const end = allDay ? new Date(e.getAllDayEndDate().getTime() - 864e5) : new Date(e.getEndTime().getTime() - 1);
         const d = (x) => Utilities.formatDate(x, allDay ? allDayTz : tz, 'yyyy-MM-dd');
         const vis = e.getVisibility();
-        return { title: e.getTitle() || 'Busy', private: vis === CalendarApp.Visibility.PRIVATE || vis === CalendarApp.Visibility.CONFIDENTIAL,
+        return { id: e.getId(), at: allDay ? d(e.getAllDayStartDate()) : e.getStartTime().toISOString(), title: e.getTitle() || 'Busy', private: vis === CalendarApp.Visibility.PRIVATE || vis === CalendarApp.Visibility.CONFIDENTIAL,
           start: d(allDay ? e.getAllDayStartDate() : e.getStartTime()), end: d(end),
           time: allDay ? '' : Utilities.formatDate(e.getStartTime(), tz, 'HH:mm') };
       }) };

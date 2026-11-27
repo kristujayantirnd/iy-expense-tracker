@@ -20,7 +20,7 @@
 import { sql, requireUser, ptAccess, notifyToken } from './_lib.js';
 import { script } from './client-invoices.js';
 import { PT_URL } from './project-tracker.js';
-import { saInfo, saKeyProblem, answerInvitation, testAccess } from './_google.js';
+import { saInfo, saKeyProblem, answerInvitation, testAccess, eventDetails, editEvent } from './_google.js';
 import { reminderCfg, saveReminderCfg, defaulters, sendReminders, dueToday, reminderMail } from './_reminders.js';
 import { istNow } from './_mailqueue.js';
 
@@ -259,7 +259,7 @@ async function monthEvents(db, month) {
       if (c.error) { if (src.person) unread.push(`${src.label} (${c.error})`); else errors.push(`${src.label}: ${c.error}`); return []; }
       return (c.events || []).map((e) => ({
         ...(src.person ? { person: src.person } : { cal: src.org }),
-        title: e.private || (src.person && !personal.titles) ? 'Busy' : e.title, start: e.start, end: e.end, time: e.time || '',
+        title: e.private || (src.person && !personal.titles) ? 'Busy' : e.title, start: e.start, end: e.end, time: e.time || '', id: e.id || '', at: e.at || '',
       }));
     });
     if (unread.length) errors.push(`Can't read the calendar of ${unread.join('; ')}. Check the notifications script is the latest version, that Workspace calendar sharing is "Share all information" (it can take up to 24 hours), or have them share it with notifications@invincibleyou.world`);
@@ -269,6 +269,35 @@ async function monthEvents(db, month) {
   }
   if (!data.errors.length) eventCache.set(key, { at: Date.now(), data }); // a failed read is tried again next time, not kept for 15 minutes
   return data;
+}
+
+// One Google Calendar entry from the People calendar: src is p:<user id> (their own calendar, read as them) or
+// org:<n> (an organisation calendar, read as notifications@). Private entries and hidden titles stay hidden from others.
+async function calendarEntry(db, me, q) {
+  if (!saInfo()) throw new Bad('Opening calendar entries needs the Google service account (Settings, Email)');
+  const uid = text(q.uid, 300, true);
+  const at = text(q.at, 40, true);
+  const allDay = q.allDay === true || q.allDay === '1';
+  const admin = me.role === 'admin';
+  let actAs, calendarId, own = false, org = false;
+  const m = String(q.src || '').match(/^(p|org):(\d+)$/);
+  if (!m) throw new Bad('Unknown calendar');
+  if (m[1] === 'p') {
+    const [u] = await db`select id, email from users where id = ${Number(m[2])} and active`;
+    if (!u) throw new Bad('Unknown person');
+    if (u.id !== me.id && !admin && !(await personalCalendars(db)).titles) throw new Bad('Only free/busy is shared for people\'s calendars');
+    [actAs, calendarId, own] = [u.email, 'primary', u.id === me.id];
+  } else {
+    const c = (await orgCalendars(db))[Number(m[2])];
+    if (!c) throw new Bad('Unknown calendar');
+    [actAs, calendarId, org] = [MAIL_FROM, c.id, true];
+  }
+  let d;
+  try { d = await eventDetails(actAs, calendarId, uid, at, allDay); } catch (e) { throw new Bad(e.message); }
+  if (d.private && !own) return { private: true, title: 'Busy', date: d.date, endDate: d.endDate, start: d.start, end: d.end, allDay: d.allDay, canEdit: false };
+  const organiser = org ? d.organizer.self || d.organizer.email === calendarId : d.organizer.self;
+  const may = org ? admin : own || admin;
+  return { ...d, canEdit: may && organiser, why: !may ? '' : organiser ? '' : `Only the organiser (${d.organizer.name || d.organizer.email}) can change this event`, actAs, calendarId };
 }
 
 // BLOCK A SLOT: people's busy times (their Google Calendars plus approved leave), free-slot search, booking.
@@ -695,6 +724,20 @@ async function act(db, me, b) {
       const r = await drive(db, { op: 'move', folderId: folder, fileId: text(b.fileId, 200, true), to: b.to ? text(b.to, 200) : '' });
       return `Moved to ${r.to}`;
     }
+    case 'editEntry': {
+      const d = await calendarEntry(db, me, b);
+      if (!d.canEdit) throw new Bad(d.why || 'You can only change entries in your own calendar');
+      const allDay = Boolean(b.isAllDay);
+      const ch = { title: text(b.title, 300, true), description: text(b.description, 8000), location: text(b.location, 300), allDay, date: date(b.date), endDate: date(b.endDate || b.date) };
+      if (ch.endDate < ch.date) throw new Bad('The end is before the start');
+      if (!allDay) {
+        ch.start = time(b.start); ch.end = time(b.end);
+        if (at(ch.endDate, ch.end) <= at(ch.date, ch.start)) throw new Bad('The end time must be after the start time');
+      }
+      try { await editEvent(d.actAs, d.calendarId, d.eventId, ch); } catch (e) { throw new Bad(e.message); }
+      eventCache.clear(); // the calendar shows the change on the next look
+      return `Changed in Google Calendar${d.guests.length > 1 ? '; the guests have been told' : ''}`;
+    }
     case 'reminderSettings':
       adminOnly(me);
       await saveReminderCfg(db, b, Bad);
@@ -779,6 +822,10 @@ export default async function handler(req, res) {
       return res.status(200).json({ month, cfg, people, today: istNow().date, cron: Boolean(process.env.CRON_SECRET),
         preview: { first: reminderMail(cfg, month, sample, false, origin), follow: reminderMail(cfg, month, sample, true, origin) } });
     }
+    if (req.method === 'GET' && req.query.entry) {
+      const { actAs, calendarId, eventId, ...d } = await calendarEntry(db, me, req.query);
+      return res.status(200).json(d);
+    }
     if (req.method === 'GET' && req.query.invites) return res.status(200).json(await invitesFor(db, me));
     if (req.method === 'GET' && req.query.ptprojects) {
       await syncTaskDates(db);
@@ -791,7 +838,7 @@ export default async function handler(req, res) {
     }
     if (req.method === 'GET') return res.status(200).json(await readState(db, me));
     if (req.method === 'POST') {
-      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'calendarPrefs', 'blockSlot', 'answerInvite', 'dismissInvite', 'docsFolder', 'uploadDoc', 'deleteDoc', 'docMkdir', 'docMove'].includes(req.body?.action)) {
+      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'calendarPrefs', 'blockSlot', 'answerInvite', 'dismissInvite', 'docsFolder', 'uploadDoc', 'deleteDoc', 'docMkdir', 'docMove', 'editEntry'].includes(req.body?.action)) {
         return res.status(403).json({ error: 'Only an admin can do this' });
       }
       const origin = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
