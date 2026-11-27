@@ -3,6 +3,8 @@
 // GET ?docs=<user>  -> the files in that person's Google Drive documents folder (their own, or an admin)
 // GET ?events=YYYY-MM -> that month's events of the organisation calendars (Settings, Leave), via the notifications script
 // GET ?busy=1&users=1,2&date=YYYY-MM-DD -> those people's busy times that day (calendar events and approved leave)
+// GET ?invites=1     -> invitations from outside the organisation in the next 60 days (admin: everyone's; others: their
+//                       own), with how many still need attention (not answered in Google Calendar, not dismissed here)
 // GET ?ptprojects=1  -> Project Tracker projects and tasks this person may put a slot on
 // GET ?freeslot=1&users=..&date=..&start=HH:MM&end=HH:MM&dayStart=HH:MM&dayEnd=HH:MM -> the next slots of that length
 //      when all of them are free, from that date and time, on working days within the hours given
@@ -322,6 +324,51 @@ async function freeSlots(db, q) {
   return { slots, errors, days: DAYS };
 }
 
+// EXTERNAL INVITATIONS: events in people's calendars created by someone outside the organisation. One stays a
+// notification until the invitee answers it in Google Calendar or the viewer dismisses it here (each viewer's own).
+const ORG_DOMAIN = MAIL_FROM.split('@')[1];
+const INVITE_TTL = 5 * 60 * 1000;
+const inviteCache = new Map();
+async function invitesFor(db, me) {
+  const url = await notifyUrl(db);
+  if (!url) return { invites: [], count: 0, errors: ['The notifications script is not set up (Settings, Email)'] };
+  const admin = me.role === 'admin';
+  const people = admin
+    ? await db`select id, email, coalesce(nullif(name, ''), profile->>'name', email) as name from users where active and role <> 'finance' order by id`
+    : [{ id: me.id, email: me.email, name: nameOf(me) }];
+  const from = istDate(Date.now());
+  const key = people.map((p) => p.email).join(',');
+  let hit = inviteCache.get(key);
+  if (!hit || Date.now() - hit.at > INVITE_TTL) {
+    try {
+      const r = await notifyScript(url, { action: 'invites', calendars: people.map((p) => p.email), from, to: addDays(from, 60), domain: ORG_DOMAIN });
+      hit = { at: Date.now(), r };
+      inviteCache.set(key, hit);
+    } catch (e) {
+      return { invites: [], count: 0, errors: [e.message === 'Unknown action' ? 'Update the notifications script (Settings, Email) to see invitations' : e.message] };
+    }
+  }
+  const personal = await personalCalendars(db);
+  const dismissed = new Set((await db`select event_key from invite_dismissals where user_id = ${me.id}`).map((x) => x.event_key));
+  const invites = [];
+  const unread = [];
+  (hit.r.calendars || []).forEach((c, i) => {
+    const p = people[i];
+    if (c.error) { unread.push(p.name); return; }
+    for (const e of c.events || []) {
+      const own = p.id === me.id;
+      const k = `${p.id}:${e.id}`;
+      const pending = e.status === 'INVITED' && !dismissed.has(k);
+      invites.push({ key: k, user: p.id, name: p.name, title: own || (personal.titles && !e.private) ? e.title : 'Invitation', creator: e.creator,
+        location: own ? e.location : '', status: e.status, dismissed: dismissed.has(k), pending,
+        allDay: e.allDay, date: e.allDay ? e.start : istDate(Date.parse(e.start)),
+        start: e.allDay ? '' : istTime(Date.parse(e.start)), end: e.allDay ? '' : istTime(Date.parse(e.end)) });
+    }
+  });
+  invites.sort((a, b) => b.pending - a.pending || `${a.date} ${a.start}`.localeCompare(`${b.date} ${b.start}`));
+  return { invites, count: invites.filter((x) => x.pending).length, errors: unread.length ? [`Can't read the calendar of ${unread.join(', ')}`] : [] };
+}
+
 // PROJECT TRACKER: a blocked slot can be put on a task (its due date becomes the slot's date). Server to server
 // with the single sign-on key; the Project Tracker checks which projects the person may use.
 async function ptPerson(db, me) {
@@ -570,6 +617,12 @@ async function act(db, me, b) {
       }
       return done;
     }
+    case 'dismissInvite': {
+      const k = text(b.key, 300, true);
+      if (b.undo) await db`delete from invite_dismissals where user_id = ${me.id} and event_key = ${k}`;
+      else await db`insert into invite_dismissals (user_id, event_key) values (${me.id}, ${k}) on conflict do nothing`;
+      return;
+    }
     case 'deleteChecklist':
       adminOnly(me);
       await db`delete from hr_checklists where user_id = ${id(b.userId)} and kind = ${b.kind === 'exit' ? 'exit' : 'onboarding'}`;
@@ -628,6 +681,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ people: people.map((p) => ({ id: p.id, name: p.name })), errors,
         busy: busy.sort((a, b) => a.start - b.start).map((x) => ({ ...show(x), clash: x.start < e0 && x.end > s0 })) });
     }
+    if (req.method === 'GET' && req.query.invites) return res.status(200).json(await invitesFor(db, me));
     if (req.method === 'GET' && req.query.ptprojects) {
       await syncTaskDates(db);
       return res.status(200).json(await pt(await ptPerson(db, me), 'GET', 'projects'));
@@ -639,7 +693,7 @@ export default async function handler(req, res) {
     }
     if (req.method === 'GET') return res.status(200).json(await readState(db, me));
     if (req.method === 'POST') {
-      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'calendarPrefs', 'blockSlot', 'docsFolder', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
+      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'calendarPrefs', 'blockSlot', 'dismissInvite', 'docsFolder', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
         return res.status(403).json({ error: 'Only an admin can do this' });
       }
       const origin = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;

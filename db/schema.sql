@@ -455,3 +455,11 @@ create table if not exists calendar_task_links (
   created_at timestamptz not null default now()
 );
 create index if not exists calendar_task_links_stage on calendar_task_links (stage_id);
+
+-- External calendar invitations (People, Block a slot, Invitations) a viewer has dismissed. event_key = '<invitee id>:<event id>'.
+create table if not exists invite_dismissals (
+  user_id int not null references users(id) on delete cascade,
+  event_key text not null,
+  dismissed_at timestamptz not null default now(),
+  primary key (user_id, event_key)
+);

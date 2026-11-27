@@ -127,6 +127,18 @@
 
     <!-- BLOCK A SLOT: book time in people's Google Calendars -->
     <section id="p-block" class="space-y-4" hidden>
+      <nav class="flex gap-1" role="tablist" aria-label="Block a slot">
+        <button type="button" role="tab" id="bt-form" class="tab" aria-selected="true" onclick="blockSub('form')">Block a slot</button>
+        <button type="button" role="tab" id="bt-invites" class="tab" aria-selected="false" onclick="blockSub('invites')">Invitations <span id="inviteBadge"></span></button>
+      </nav>
+      <div id="invitePanel" class="card p-4 space-y-3" hidden>
+        <div class="flex flex-wrap justify-between items-end gap-2">
+          <div><h2 class="text-lg font-semibold text-slate-100">Invitations from outside</h2>
+            <p class="text-xs text-slate-400">Events in the next 60 days created by someone outside invincibleyou.world. One stays here as a notification until it is answered in Google Calendar or dismissed.</p></div>
+          <label class="text-xs text-slate-400 flex items-center gap-2"><input type="checkbox" id="inviteAll" onchange="renderInvites()"> Show answered and dismissed</label>
+        </div>
+        <div id="inviteList" class="space-y-2"></div>
+      </div>
       <form id="blockForm" class="card p-4 space-y-3" onsubmit="blockSlot(event)">
         <h2 class="text-lg font-semibold text-slate-100">Block a calendar slot</h2>
         <div class="grid sm:grid-cols-2 gap-3">
@@ -506,7 +518,7 @@
 
     function tabList() {
       const r = S.me.role;
-      return [['team', 'Team'], ['leave', 'Calendar'], ['block', 'Block a slot'],
+      return [['team', 'Team'], ['leave', 'Calendar'], ['block', `Block a slot${inviteCount() ? ` <span class="ml-1 px-1.5 rounded-full bg-red-600 text-white text-[11px]">${inviteCount()}</span>` : ''}`],
         ...(S.me.approver ? [['approvals', `Approvals${pendingCount() ? ` (${pendingCount()})` : ''}`]] : []),
         ['holidays', 'Holidays'], ...(isStaff() ? [['checklists', 'Onboarding & exits']] : []),
         ['docs', isAdmin() ? 'Documents' : 'My documents'], ['profile', 'My Profile'],
@@ -709,6 +721,50 @@
     }
     function deleteLeave(id) { if (confirm('Withdraw / delete this leave?')) act({ action: 'deleteLeave', id }, 'Done'); }
 
+    // INVITATIONS FROM OUTSIDE (Block a slot sub-tab): loaded after the page, kept as S.invites
+    let invites = null;
+    let blockTab = 'form';
+    const inviteCount = () => invites?.count || 0;
+    async function loadInvites() {
+      try { invites = await call('/api/people?invites=1', 'GET'); } catch (e) { invites = { invites: [], count: 0, errors: [e.message] }; }
+      render();
+    }
+    function blockSub(k) {
+      blockTab = k;
+      $('bt-form').setAttribute('aria-selected', String(k === 'form'));
+      $('bt-invites').setAttribute('aria-selected', String(k === 'invites'));
+      $('blockForm').hidden = k !== 'form';
+      $('invitePanel').hidden = k !== 'invites';
+      if (k === 'invites') renderInvites();
+    }
+    function renderInvites() {
+      $('inviteBadge').innerHTML = inviteCount() ? `<span class="ml-1 px-1.5 rounded-full bg-red-600 text-white text-[11px]">${inviteCount()}</span>` : '';
+      if (blockTab !== 'invites') return;
+      if (!invites) { $('inviteList').innerHTML = '<p class="text-sm text-slate-500">Reading calendars…</p>'; return; }
+      const all = $('inviteAll').checked;
+      const ANSWER = { YES: 'Accepted', NO: 'Declined', MAYBE: 'Maybe', OWNER: 'Organiser', INVITED: 'Not answered' };
+      const list = invites.invites.filter((x) => all || x.pending);
+      $('inviteList').innerHTML = invites.errors.map((x) => `<p class="text-xs text-amber-400">${esc(x)}</p>`).join('')
+        + (list.map((x) => `<div class="border ${x.pending ? 'border-red-300 bg-red-50' : 'border-slate-700'} rounded-xl p-3 flex flex-wrap justify-between gap-2">
+            <div class="min-w-0"><div class="font-semibold text-sm">${x.pending ? '<i class="fa-solid fa-bell text-red-600"></i> ' : ''}${esc(x.title)}</div>
+              <div class="text-xs text-slate-400">${new Date(x.date + 'T00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}${x.allDay ? ', all day' : `, ${x.start}–${x.end}`}
+                · from ${esc(x.creator)}${x.location ? ' · ' + esc(x.location) : ''}</div>
+              <div class="text-xs mt-0.5">${isAdmin() ? `<b>${esc(x.name)}</b> · ` : ''}${ANSWER[x.status] || 'Answer unknown'}${x.dismissed ? ' · dismissed' : ''}</div></div>
+            <div class="flex items-start gap-2">
+              <a class="btn" href="https://calendar.google.com/calendar/r/day/${x.date.replaceAll('-', '/')}" target="_blank" rel="noopener"><i class="fa-regular fa-calendar"></i>Answer in Google</a>
+              ${x.status === 'INVITED' ? `<button type="button" class="btn" onclick="dismissInvite('${esc(x.key)}', ${x.dismissed})">${x.dismissed ? 'Bring back' : 'Dismiss'}</button>` : ''}</div></div>`).join('')
+        || `<p class="text-sm text-slate-500">${all ? 'No invitations from outside in the next 60 days.' : 'Nothing needs attention.'}</p>`);
+    }
+    async function dismissInvite(key, undo) {
+      try {
+        await call('/api/people', 'POST', { action: 'dismissInvite', key, undo });
+        const x = invites.invites.find((i) => i.key === key);
+        x.dismissed = !undo; x.pending = x.status === 'INVITED' && !x.dismissed;
+        invites.count = invites.invites.filter((i) => i.pending).length;
+        render();
+      } catch (e) { toast(e.message, 'error'); }
+    }
+
     // BLOCK A SLOT
     const blockPicked = new Set();
     let blockClash = [];
@@ -722,6 +778,7 @@
         blockPicked.add(S.me.id);
       }
       renderBlockPeople();
+      blockSub(blockTab);
     }
     function renderBlockPeople() {
       const q = $('bSearch').value.trim().toLowerCase();
@@ -1146,6 +1203,7 @@
       savedHidden = new Set(S.me.calendarPrefs?.hidden || []); // the person's saved calendar choice
       calHidden = new Set(savedHidden);
       render();
+      loadInvites(); // the count shows on the Block a slot tab once Google answers
     })();
   </script>
 </body>

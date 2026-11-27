@@ -15,6 +15,7 @@ function doPost(e) {
   if (b.action === 'drive') return out_(drive_(b));
   if (b.action === 'events') return out_(events_(b));
   if (b.action === 'busy') return out_(busy_(b));
+  if (b.action === 'invites') return out_(invites_(b));
   if (b.action !== 'sendJobs') return out_({ error: 'Unknown action' });
   return out_({ results: (b.jobs || []).map(send_) });
 }
@@ -93,6 +94,36 @@ function busy_(b) {
         }
         return base;
       }) };
+    } catch (err) {
+      return { error: 'no access (' + String(err.message || err) + ')' };
+    }
+  }) };
+}
+
+// Invitations from outside the organisation in people's calendars (from inclusive, to exclusive dates): events whose
+// creators are all outside b.domain, with that person's own answer (INVITED = not answered yet).
+function invites_(b) {
+  const tz = 'Asia/Kolkata';
+  const allDayTz = Session.getScriptTimeZone();
+  const from = Utilities.parseDate(b.from, tz, 'yyyy-MM-dd');
+  const to = Utilities.parseDate(b.to, tz, 'yyyy-MM-dd');
+  const inside = (email) => String(email || '').toLowerCase().endsWith('@' + b.domain);
+  return { calendars: (b.calendars || []).map(function (id) {
+    try {
+      const events = openCal_(id).getEvents(from, to).filter(function (e) {
+        const creators = e.getCreators();
+        return creators.length && !creators.some(inside);
+      }).slice(0, 200).map(function (e) {
+        const guest = e.getGuestByEmail(id);
+        const vis = e.getVisibility();
+        const allDay = e.isAllDayEvent();
+        return { id: e.getId(), title: e.getTitle() || '(no title)', creator: e.getCreators()[0], location: e.getLocation() || '',
+          status: guest ? String(guest.getGuestStatus()) : '', private: vis === CalendarApp.Visibility.PRIVATE || vis === CalendarApp.Visibility.CONFIDENTIAL,
+          allDay: allDay,
+          start: allDay ? Utilities.formatDate(e.getAllDayStartDate(), allDayTz, 'yyyy-MM-dd') : e.getStartTime().toISOString(),
+          end: allDay ? Utilities.formatDate(e.getAllDayEndDate(), allDayTz, 'yyyy-MM-dd') : e.getEndTime().toISOString() };
+      });
+      return { events: events };
     } catch (err) {
       return { error: 'no access (' + String(err.message || err) + ')' };
     }
