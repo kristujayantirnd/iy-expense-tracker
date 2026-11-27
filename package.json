@@ -5,6 +5,8 @@
   "scripts": {
     "setup-db": "node --env-file=.env.local scripts/setup-db.js",
     "add-user": "node --env-file=.env.local scripts/add-user.js",
+    "backup-db": "node --env-file=.env.local scripts/backup-db.js",
+    "restore-db": "node --env-file=.env.local scripts/restore-db.js",
     "test": "node scripts/selfcheck.js"
   },
   "dependencies": {
