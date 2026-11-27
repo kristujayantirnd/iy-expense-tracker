@@ -92,7 +92,7 @@ const readDrafts = (db) => db`select id, client, invoice_type as "invoiceType", 
                                      to_char(updated_at at time zone 'Asia/Kolkata', 'DD/MM/YYYY') as "updatedOn" from reimb_requests order by updated_at desc`;
 
 // Runs one action in the sheet's Apps Script (it reads the config and clients back from /api/client-invoices?key=).
-async function script(db, payload) {
+export async function script(db, payload) {
   const url = await getSetting(db, 'invoiceScript');
   if (!SCRIPT_URL.test(url)) throw new Bad('The admin has not connected the Google Sheet yet (Receivables, Automator Settings).');
   let res;

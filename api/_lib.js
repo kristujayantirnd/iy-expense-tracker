@@ -52,7 +52,8 @@ export const SESSION_MAX_AGE = SESSION_DAYS * 86400;
 
 // Extra roles a login can hold on top of its main role.
 // pt_admin: admin in the Project Tracker only. finance_admin: runs the Client Invoice Automator (Receivables page).
-export const EXTRA_ROLES = ['pt_admin', 'finance_admin'];
+// leave_approver: gets leave applications by email and approves them in People.
+export const EXTRA_ROLES = ['pt_admin', 'finance_admin', 'leave_approver'];
 export const isFinanceAdmin = (u) => u?.role === 'admin' || (u?.extra_roles || []).includes('finance_admin');
 // May open the Project Tracker: linked to an owner, or a Project Tracker admin.
 export const ptAccess = (link, extraRoles) => Boolean(link) || (extraRoles || []).includes('pt_admin');

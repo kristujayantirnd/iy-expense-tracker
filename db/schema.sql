@@ -420,3 +420,12 @@ create table if not exists hr_documents (
   uploaded_by int references users(id) on delete set null,
   created_at timestamptz not null default now()
 );
+
+-- Leave approval: a person's own application starts 'pending'; a leave approver (extra role) or an admin decides.
+-- Only approved leave shows on the organisation calendar. Leave an admin enters for someone else is approved at once.
+alter table leaves add column if not exists status text not null default 'approved';
+alter table leaves drop constraint if exists leaves_status_check;
+alter table leaves add constraint leaves_status_check check (status in ('pending', 'approved', 'rejected'));
+alter table leaves add column if not exists decided_by int references users(id) on delete set null;
+alter table leaves add column if not exists decided_at timestamptz;
+alter table leaves add column if not exists decision_note text not null default '';

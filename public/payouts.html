@@ -126,29 +126,6 @@
       <div class="overflow-x-auto"><table class="w-full" id="finTable"></table></div>
     </section>
 
-    <!-- PROFILE (employee) -->
-    <section id="tab-profile" class="tab-panel card p-4 hidden">
-      <h2 class="text-lg font-semibold text-slate-100 mb-1">My Profile</h2>
-      <p class="text-xs text-slate-400 mb-4">These details print on every invoice you raise. Approved invoices keep the details they had when approved.</p>
-      <form onsubmit="saveProfile(event)" class="grid sm:grid-cols-2 gap-3">
-        <div><label class="lbl" for="p-name">Name *</label><input id="p-name" class="inp" required maxlength="300"></div>
-        <div><label class="lbl" for="p-phone">Contact number</label><input id="p-phone" class="inp" maxlength="300"></div>
-        <div class="sm:col-span-2"><label class="lbl" for="p-address">Address</label><textarea id="p-address" rows="2" class="inp" maxlength="300"></textarea></div>
-        <div><label class="lbl" for="p-pan">PAN</label><input id="p-pan" class="inp uppercase" maxlength="300"></div>
-        <div><label class="lbl" for="p-accountNumber">Bank account number</label><input id="p-accountNumber" class="inp" maxlength="300"></div>
-        <div><label class="lbl" for="p-bank">Bank</label><input id="p-bank" class="inp" maxlength="300"></div>
-        <div><label class="lbl" for="p-branch">Branch</label><input id="p-branch" class="inp" maxlength="300"></div>
-        <div><label class="lbl" for="p-ifsc">IFSC</label><input id="p-ifsc" class="inp uppercase" maxlength="300"></div>
-        <div>
-          <label class="lbl" for="p-signature">Signature (PNG/JPG, under 300 KB)</label>
-          <input id="p-signature" type="file" accept="image/png,image/jpeg" onchange="pickSignature(this)" class="text-xs">
-          <p id="sigStatus" class="text-xs text-slate-400 mt-1"></p>
-          <img id="sigPreview" alt="Signature preview" class="hidden mt-2 max-h-16 border border-slate-700 rounded">
-        </div>
-        <div class="sm:col-span-2"><button class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save profile</button></div>
-      </form>
-    </section>
-
     <!-- PAYOUT REGISTER (admin, management) -->
     <section id="tab-register" class="tab-panel card p-4 space-y-3 hidden">
       <div class="flex flex-wrap items-end justify-between gap-2">
@@ -178,32 +155,6 @@
           <select id="regKind" class="inp !py-1.5" onchange="loadRegister()"><option value="">All</option><option value="salary">Salary</option><option value="reimbursement">Reimbursement</option></select></div>
       </div>
       <div class="overflow-x-auto"><table class="w-full" id="registerTable"></table></div>
-    </section>
-
-    <!-- LOGINS (admin) -->
-    <section id="tab-users" class="tab-panel card p-4 space-y-3 hidden">
-      <div class="flex items-center justify-between">
-        <div>
-          <h2 class="text-lg font-semibold text-slate-100">Logins & Salaries</h2>
-          <p class="text-xs text-slate-400">Every login is an employee: these names and salaries are the Expense Dashboard's Employee Directory. Role only adds access.</p>
-        </div>
-        <button onclick="openUser()" class="btn-primary"><i class="fa-solid fa-user-plus"></i>Add login</button>
-      </div>
-      <div class="overflow-x-auto"><table class="w-full" id="userTable"></table></div>
-    </section>
-
-    <!-- EMPLOYEES SALARY (admin, management): salary revision history -->
-    <section id="tab-salaries" class="tab-panel card p-4 space-y-3 hidden">
-      <div class="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 class="text-lg font-semibold text-slate-100">Employees Salary</h2>
-          <p class="text-xs text-slate-400">Current salaries (ⓘ shows earlier ones) and every salary revision with its effective date.<span id="historyHint"> Record a hike by editing the login's salary in Logins &amp; Salaries.</span></p>
-        </div>
-        <select id="historyUser" onchange="renderSalaryHistory()" class="inp !w-auto !py-1.5 text-xs" aria-label="Show salary history for"></select>
-      </div>
-      <div class="overflow-x-auto"><table class="w-full" id="currentSalaryTable"></table></div>
-      <h3 class="text-base font-semibold text-slate-100 pt-2">Salary History</h3>
-      <div class="overflow-x-auto"><table class="w-full" id="historyTable"></table></div>
     </section>
 
     <!-- EMPLOYER (admin) -->
@@ -362,34 +313,6 @@
   </div>
 
   <!-- USER MODAL -->
-  <div id="userModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4">
-    <form onsubmit="saveUser(event)" class="card w-full max-w-md p-5 space-y-3">
-      <h3 id="userTitle" class="text-lg font-semibold text-slate-100"></h3>
-      <div><label class="lbl" for="u-name">Name</label><input id="u-name" required maxlength="100" class="inp"></div>
-      <div><label class="lbl" for="u-email">Email</label><input id="u-email" type="email" required class="inp"></div>
-      <div><label class="lbl" for="u-role">Role</label>
-        <select id="u-role" class="inp"><option value="employee">Employee</option><option value="management">Management</option><option value="admin">Admin</option><option value="finance">Finance Team (outside; views approved invoices only)</option></select>
-      </div>
-      <label class="flex items-start gap-2 text-sm text-slate-200"><input id="u-ptAdmin" type="checkbox" class="mt-1">
-        <span>Project Tracker admin<span class="block text-xs text-slate-400">Extra role: full admin rights in the Project Tracker. Every other module still follows the Role above.</span></span></label>
-      <label class="flex items-start gap-2 text-sm text-slate-200"><input id="u-financeAdmin" type="checkbox" class="mt-1">
-        <span>Finance Admin<span class="block text-xs text-slate-400">Extra role: opens Receivables and runs the Client Invoice Automator (request invoices, email clients, clients and settings). Every other module still follows the Role above.</span></span></label>
-      <div><label class="lbl" for="u-salary">Monthly salary (Rs.) — used on salary invoices and in the Expense Dashboard (all roles)</label><input id="u-salary" type="number" min="0" step="0.01" class="inp" oninput="toggleRevision()"></div>
-      <div id="u-revBox" class="hidden grid sm:grid-cols-2 gap-3 bg-blue-50 rounded-xl p-3">
-        <p class="sm:col-span-2 text-xs text-slate-300"><b>Salary revision</b>: <span id="u-revChange"></span>. It is recorded in Salary History; salary invoices dated from this day use the new amount.</p>
-        <div><label class="lbl" for="u-effective">Effective from</label><input id="u-effective" type="date" class="inp"></div>
-        <div><label class="lbl" for="u-revNote">Note (optional)</label><input id="u-revNote" maxlength="300" placeholder="e.g. Annual hike approved" class="inp"></div>
-      </div>
-      <div><label class="lbl" for="u-password" id="u-passwordLabel">Password</label><input id="u-password" type="password" minlength="8" autocomplete="new-password" class="inp"></div>
-      <label class="flex items-start gap-2 text-sm text-slate-200"><input id="u-active" type="checkbox" class="mt-1" checked>
-        <span>Active<span class="block text-xs text-slate-400">Untick to block this person from signing in or using the app. Their invoices are kept.</span></span></label>
-      <div class="flex justify-end gap-2">
-        <button type="button" onclick="closeModal('userModal')" class="btn">Cancel</button>
-        <button class="btn-primary">Save</button>
-      </div>
-    </form>
-  </div>
-
   <!-- INVOICE PDF (Finance Team): the invoice with its bills, and its verification -->
   <div id="pdfModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4" onclick="if (event.target === this) closePdf()">
     <div class="card w-full max-w-5xl p-4 flex flex-col gap-3 h-[92vh]">
@@ -402,18 +325,6 @@
         </div>
       </div>
       <iframe id="pdfFrame" title="Invoice PDF" class="w-full flex-1 rounded border border-slate-700 bg-white"></iframe>
-    </div>
-  </div>
-
-  <!-- EARLIER SALARIES (the 'i' button in Logins & Salaries) -->
-  <div id="earlierModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeModal('earlierModal')">
-    <div class="card w-full max-w-lg p-5 space-y-3 max-h-[85vh] overflow-y-auto">
-      <div class="flex items-center justify-between">
-        <h3 id="earlierTitle" class="text-lg font-semibold text-slate-100"></h3>
-        <button type="button" onclick="closeModal('earlierModal')" aria-label="Close" class="p-1 text-slate-400"><i class="fa-solid fa-xmark"></i></button>
-      </div>
-      <p id="earlierLatest" class="text-sm text-slate-300"></p>
-      <div class="overflow-x-auto"><table class="w-full" id="earlierTable"></table></div>
     </div>
   </div>
 
@@ -454,19 +365,18 @@
     let currentTab = null;
     let editing = null;      // invoice being edited/created: { id, kind, number }
     let lineItems = [];      // reimbursement rows in the modal
-    let pendingSignature;    // undefined = unchanged
     let rejectId = null;
     let registerRows = [];
     const PAGE_SIZE = 8;
     let invoicePage = 1;
 
     const TABS = {
-      admin: [['invoices', 'Invoices'], ['profile', 'My Profile'], ['register', 'Payout Register'], ['salaries', 'Employees Salary'], ['users', 'Logins & Salaries']],
-      management: [['invoices', 'Invoices'], ['profile', 'My Profile'], ['register', 'Payout Register'], ['salaries', 'Employees Salary']],
-      employee: [['invoices', 'My Invoices'], ['profile', 'My Profile']],
+      // My Profile, Employees Salary and Logins & Salaries are in People.
+      admin: [['invoices', 'Invoices'], ['register', 'Payout Register']],
+      management: [['invoices', 'Invoices'], ['register', 'Payout Register']],
+      employee: [['invoices', 'My Invoices']],
       finance: [['finSalary', 'Salary Invoices'], ['finReimb', 'Reimbursement Invoices'], ['finDirect', 'Direct Expense Invoices']],
     };
-    const PROFILE_FIELDS = ['name', 'address', 'phone', 'accountNumber', 'branch', 'bank', 'ifsc', 'pan'];
     const EMPLOYER_FIELDS = ['companyName', 'accountNumber', 'bank', 'ifsc', 'micr', 'bankAddress', 'gstin', 'pan'];
     const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -526,21 +436,12 @@
       $('tabs').innerHTML = TABS[data.me.role].map(([k, label]) => `<button class="tab" data-tab="${k}" onclick="showTab('${k}')">${label}</button>`).join('');
       if (firstLoad) fillForms();
       renderInvoices();
-      renderUsers();
-      renderSalaryHistory();
       renderCancelList();
       const allowed = TABS[data.me.role].map(([k]) => k).concat(data.me.role === 'admin' ? ['employer'] : []);
       showTab(firstLoad || !allowed.includes(currentTab) ? allowed[0] : currentTab);
     }
 
     function fillForms() {
-      const p = state.me.profile || {};
-      PROFILE_FIELDS.forEach((f) => ($('p-' + f).value = p[f] || ''));
-      if (!p.name) $('p-name').value = state.me.name || '';
-      pendingSignature = undefined;
-      $('p-signature').value = '';
-      $('sigPreview').classList.add('hidden');
-      $('sigStatus').innerText = state.me.hasSignature ? 'A signature is saved. Choose a file to replace it.' : 'No signature saved yet.';
       EMPLOYER_FIELDS.forEach((f) => ($('e-' + f).value = state.employer[f] || ''));
       if (state.drive) {
         $('d-folder').value = state.drive.folder ? `https://drive.google.com/drive/folders/${state.drive.folder}` : '';
@@ -1219,27 +1120,6 @@ function doGet(e) {
     }
 
     // PROFILE / EMPLOYER / LOGINS
-    function pickSignature(input) {
-      const file = input.files[0];
-      if (!file) return;
-      if (file.size > 300 * 1024) { input.value = ''; return toast('Signature must be under 300 KB', 'error'); }
-      const reader = new FileReader();
-      reader.onload = () => {
-        pendingSignature = reader.result;
-        $('sigPreview').src = reader.result;
-        $('sigPreview').classList.remove('hidden');
-        $('sigStatus').innerText = 'New signature, saved when you click Save profile.';
-      };
-      reader.readAsDataURL(file);
-    }
-
-    async function saveProfile(e) {
-      e.preventDefault();
-      const profile = Object.fromEntries(PROFILE_FIELDS.map((f) => [f, $('p-' + f).value]));
-      if (pendingSignature !== undefined) profile.signature = pendingSignature;
-      if (await post({ action: 'profile', profile }, 'Profile saved')) fillForms();
-    }
-
     function saveEmployer(e) {
       e.preventDefault();
       post({ action: 'employer', employer: Object.fromEntries(EMPLOYER_FIELDS.map((f) => [f, $('e-' + f).value])) }, 'Employer details saved');
@@ -1286,29 +1166,6 @@ function doPost(e) {
       navigator.clipboard.writeText($('sheetFormula').value).then(() => toast('Formula copied', 'success'), () => $('sheetFormula').select());
     }
 
-    function renderUsers() {
-      if (!state || state.me.role !== 'admin') return;
-      $('userTable').innerHTML = `<tr><th class="th">Name</th><th class="th">Email</th><th class="th">Role</th><th class="th text-right">Monthly Salary</th><th class="th">Status</th><th class="th"></th></tr>`
-        + state.users.map((u) => `<tr><td class="td">${esc(u.name || '—')}</td><td class="td">${esc(u.email)}</td><td class="td"><span class="capitalize">${u.role}</span>${[['pt_admin', 'Project Tracker admin'], ['finance_admin', 'Finance Admin']].filter(([r]) => u.extraRoles.includes(r)).map(([, label]) => ` <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 whitespace-nowrap">${label}</span>`).join('')}</td>
-          <td class="td text-right">${earlierSalaries(u.id).length ? `<button class="text-slate-400 hover:text-blue-700 mr-1" onclick="showEarlierSalaries(${u.id})" title="Earlier salaries" aria-label="Earlier salaries for ${esc(u.name || u.email)}"><i class="fa-solid fa-circle-info"></i></button>` : ''}${rs(u.salary)}${u.nextSalary != null ? `<div class="text-xs text-blue-700">${rs(u.nextSalary)} from ${showDate(u.nextFrom)}</div>` : ''}</td>
-          <td class="td"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${u.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-800 text-slate-400'}">${u.active ? 'Active' : 'Inactive'}</span></td>
-          <td class="td text-right"><button class="btn" onclick="openUser(${u.id})"><i class="fa-solid fa-pen"></i>Edit</button></td></tr>`).join('');
-    }
-
-    let editingUserId = null;
-    // Changing an existing login's salary asks for the revision's effective date.
-    function toggleRevision() {
-      const orig = $('u-salary').dataset.original;
-      const now = Number($('u-salary').value || 0);
-      const changed = orig !== '' && Number(orig) !== now;
-      $('u-revBox').classList.toggle('hidden', !changed);
-      $('u-effective').required = changed;
-      if (changed) {
-        const diff = now - Number(orig);
-        $('u-revChange').innerText = `${rs(orig)} → ${rs(now)} (${diff >= 0 ? '+' : ''}${rs(diff).replace('Rs. -', '-Rs. ')}${Number(orig) > 0 ? `, ${diff >= 0 ? '+' : ''}${(diff / Number(orig) * 100).toFixed(1)}%` : ''})`;
-      }
-    }
-
     // Salary in effect on a day (same rule as the server): latest revision effective on/before it;
     // a starting salary counts from the beginning.
     function salaryOn(userId, day, fallback) {
@@ -1316,86 +1173,6 @@ function doPost(e) {
       const list = (state.revisions || []).filter((r) => r.userId === userId && (r.oldSalary == null || r.effectiveDate <= day))
         .sort((a, b) => key(a).localeCompare(key(b)) || a.id - b.id);
       return list.length ? list[list.length - 1].newSalary : fallback;
-    }
-
-    function renderSalaryHistory() {
-      if (!state || state.me.role === 'employee') return;
-      // current salary per person, 'i' = earlier salaries
-      $('currentSalaryTable').innerHTML = `<tr><th class="th">Employee</th><th class="th">Role</th><th class="th text-right">Current salary</th></tr>`
-        + state.users.filter((u) => u.active && u.role !== 'finance').map((u) => `<tr><td class="td">${esc(u.name || u.email)}</td><td class="td capitalize">${u.role}</td>
-          <td class="td text-right">${earlierSalaries(u.id).length ? `<button class="text-slate-400 hover:text-blue-700 mr-1" onclick="showEarlierSalaries(${u.id})" title="Earlier salaries" aria-label="Earlier salaries for ${esc(u.name || u.email)}"><i class="fa-solid fa-circle-info"></i></button>` : ''}${rs(u.salary)}${u.nextSalary != null ? `<div class="text-xs text-blue-700">${rs(u.nextSalary)} from ${showDate(u.nextFrom)}</div>` : ''}</td></tr>`).join('');
-      $('historyHint').classList.toggle('hidden', state.me.role !== 'admin');
-      const pick = $('historyUser');
-      const keep = pick.value;
-      pick.innerHTML = '<option value="">All employees</option>' + state.users.filter((u) => u.role !== 'finance').map((u) => `<option value="${u.id}">${esc(u.name || u.email)}</option>`).join('');
-      pick.value = keep;
-      const nameOf = (id) => { const u = state.users.find((x) => x.id === id); return u ? u.name || u.email : ''; };
-      const list = state.revisions.filter((r) => !pick.value || r.userId === Number(pick.value))
-        .slice().sort((a, b) => nameOf(a.userId).localeCompare(nameOf(b.userId)) || b.effectiveDate.localeCompare(a.effectiveDate) || b.id - a.id);
-      $('historyTable').innerHTML = `<tr><th class="th">Employee</th><th class="th">Effective from</th><th class="th text-right">Previous</th><th class="th text-right">Revised</th><th class="th text-right">Change</th><th class="th">Note</th><th class="th">Recorded</th></tr>`
-        + (list.map((r) => {
-          const diff = r.oldSalary == null ? null : r.newSalary - r.oldSalary;
-          const change = diff == null ? '<span class="text-slate-400">Starting salary</span>'
-            : `<span class="${diff >= 0 ? 'text-emerald-700' : 'text-red-700'}">${diff >= 0 ? '+' : '−'}${rs(Math.abs(diff))}${r.oldSalary > 0 ? ` (${diff >= 0 ? '+' : '−'}${Math.abs(diff / r.oldSalary * 100).toFixed(1)}%)` : ''}</span>`;
-          return `<tr><td class="td">${esc(nameOf(r.userId))}</td><td class="td">${showDate(r.effectiveDate)}</td>
-            <td class="td text-right">${r.oldSalary == null ? '—' : rs(r.oldSalary)}</td><td class="td text-right font-semibold">${rs(r.newSalary)}</td>
-            <td class="td text-right">${change}</td><td class="td whitespace-normal">${esc(r.note)}</td>
-            <td class="td text-xs text-slate-400">${showDate(r.recordedOn)}${r.recordedBy ? ' · ' + esc(r.recordedBy) : ''}</td></tr>`;
-        }).join('') || `<tr><td class="td text-slate-400" colspan="7">No salary revisions yet.</td></tr>`);
-    }
-
-    // Revisions before the latest one, newest first (the 'i' button).
-    function earlierSalaries(userId) {
-      const list = (state.revisions || []).filter((r) => r.userId === userId)
-        .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate) || a.id - b.id);
-      return list.slice(0, -1).reverse();
-    }
-
-    function showEarlierSalaries(userId) {
-      const u = state.users.find((x) => x.id === userId);
-      const all = (state.revisions || []).filter((r) => r.userId === userId)
-        .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate) || a.id - b.id);
-      const latest = all[all.length - 1];
-      $('earlierTitle').innerText = `Earlier salaries · ${u.name || u.email}`;
-      $('earlierLatest').innerText = `Latest revision: ${rs(latest.newSalary)} from ${showDate(latest.effectiveDate)}${latest.note ? ' (' + latest.note + ')' : ''}.`;
-      $('earlierTable').innerHTML = `<tr><th class="th">From</th><th class="th text-right">Salary</th><th class="th text-right">Change</th><th class="th">Note</th></tr>`
-        + earlierSalaries(userId).map((r) => {
-          const diff = r.oldSalary == null ? null : r.newSalary - r.oldSalary;
-          return `<tr><td class="td">${showDate(r.effectiveDate)}</td><td class="td text-right font-semibold">${rs(r.newSalary)}</td>
-            <td class="td text-right">${diff == null ? '<span class="text-slate-400">Starting salary</span>' : `<span class="${diff >= 0 ? 'text-emerald-700' : 'text-red-700'}">${diff >= 0 ? '+' : '−'}${rs(Math.abs(diff))}</span>`}</td>
-            <td class="td whitespace-normal">${esc(r.note)}</td></tr>`;
-        }).join('');
-      openModal('earlierModal');
-    }
-
-    function openUser(id) {
-      const u = id ? state.users.find((x) => x.id === id) : null;
-      editingUserId = u ? u.id : null;
-      $('userTitle').innerText = u ? 'Edit login' : 'Add login';
-      $('u-name').value = u ? u.name : '';
-      $('u-email').value = u ? u.email : '';
-      $('u-email').disabled = Boolean(u);
-      $('u-role').value = u ? u.role : 'employee';
-      $('u-ptAdmin').checked = Boolean(u && u.extraRoles.includes('pt_admin'));
-      $('u-financeAdmin').checked = Boolean(u && u.extraRoles.includes('finance_admin'));
-      $('u-active').checked = u ? u.active : true;
-      $('u-active').disabled = Boolean(u && u.id === state.me.id);
-      $('u-salary').value = u ? u.latestSalary : '';
-      $('u-salary').dataset.original = u ? u.latestSalary : '';
-      $('u-effective').value = ymd(new Date());
-      $('u-revNote').value = '';
-      toggleRevision();
-      $('u-password').value = '';
-      $('u-password').required = !u;
-      $('u-passwordLabel').innerText = u ? 'New password (leave blank to keep)' : 'Password (8+ characters)';
-      openModal('userModal');
-    }
-
-    async function saveUser(e) {
-      e.preventDefault();
-      const user = { id: editingUserId, name: $('u-name').value, email: $('u-email').value, role: $('u-role').value, extraRoles: [['u-ptAdmin', 'pt_admin'], ['u-financeAdmin', 'finance_admin']].filter(([id]) => $(id).checked).map(([, r]) => r), salary: $('u-salary').value || 0, password: $('u-password').value, active: $('u-active').checked,
-        effectiveDate: $('u-effective').value, revisionNote: $('u-revNote').value };
-      if (await post({ action: 'user', user }, 'Login saved')) closeModal('userModal');
     }
 
     function openPassword() {

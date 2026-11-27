@@ -2,13 +2,18 @@
 // GET               -> page state (what this person may see)
 // GET ?doc=<id>     -> a document's file (its owner or an admin)
 // POST {action,...} -> change something, answers with the new state
-// Admin edits everything. Management sees everything but documents and logs its own leave.
+// Admin edits everything. Management sees everything but documents and applies for its own leave.
+// Leave: a person's own application is pending until a leave approver (extra role) or an admin decides; only
+// approved leave is on the calendar. Approvers get an email per application, the person one per decision.
 // Employees see the directory, everyone's leave and the holidays, and manage their own leave and documents.
 // The Finance Team has no access.
 import { put, get, del } from '@vercel/blob';
 import { sql, requireUser, ptAccess } from './_lib.js';
+import { script } from './client-invoices.js';
 
 const MAX_DOC_BYTES = 2 * 1024 * 1024;
+const MAIL_FROM = 'notifications@invincibleyou.world';
+export const PL_DAYS = 10; // privilege leave: 2 weeks (10 working days) per financial year
 const KINDS = ['leave', 'sick', 'travel', 'wfe', 'unavailable'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const CHECKLISTS = {
@@ -54,8 +59,14 @@ async function readState(db, me) {
               case when ${staff} then exit_reason else '' end as "exitReason"
        from users where role <> 'finance' order by active desc, 2`,
     db`select l.id, l.user_id as "userId", l.kind, to_char(l.start_date, 'YYYY-MM-DD') as start, to_char(l.end_date, 'YYYY-MM-DD') as "end",
-              l.note, l.created_by as "createdBy"
-       from leaves l where l.end_date >= current_date - interval '13 months' order by l.start_date`,
+              l.note, l.created_by as "createdBy", l.status, l.decision_note as "decisionNote",
+              (select coalesce(nullif(d.name, ''), d.email) from users d where d.id = l.decided_by) as "decidedBy",
+              to_char(l.decided_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as "decidedOn",
+              to_char(l.created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as "appliedOn"
+       from leaves l
+       where l.end_date >= current_date - interval '13 months'
+         and (l.status = 'approved' or l.user_id = ${me.id} or ${approver(me)})
+       order by l.start_date`,
     db`select to_char(day, 'YYYY-MM-DD') as day, name from holidays order by day`,
     db`select user_id as "userId", kind, items from hr_checklists where ${staff} or user_id = ${me.id}`,
     db`select d.id, d.user_id as "userId", d.title, d.content_type as "contentType", d.size,
@@ -64,9 +75,46 @@ async function readState(db, me) {
     db`select 1 from pt_owner_links where user_id = ${me.id} limit 1`,
   ]);
   return {
-    me: { id: me.id, name: me.name || me.email, email: me.email, role: me.role, extraRoles: me.extra_roles, ptLinked: ptAccess(ptLink, me.extra_roles) },
-    people, leaves, holidays, checklists, documents, kinds: KINDS,
+    me: { id: me.id, name: me.name || me.email, email: me.email, role: me.role, extraRoles: me.extra_roles, ptLinked: ptAccess(ptLink, me.extra_roles), approver: approver(me) },
+    people, leaves, holidays, checklists, documents, kinds: KINDS, plDays: PL_DAYS,
   };
+}
+
+export const approver = (u) => u.role === 'admin' || (u.extra_roles || []).includes('leave_approver');
+const nameOf = (u) => u.name || u.profile?.name || u.email;
+const fmt = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const html = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LABEL = { leave: 'Leave (PL)', sick: 'Sick leave', travel: 'Travel', wfe: 'Work from elsewhere', unavailable: 'Unavailable' };
+
+// Emails through the Receivables Google Sheet script (the app's mail sender). Never throws: the leave is saved
+// either way, and the answer says if the email didn't go.
+async function mail(db, job) {
+  try {
+    const [r] = (await script(db, { action: 'sendJobs', jobs: [{ kind: 'mail', from: MAIL_FROM, ...job }] })).results || [];
+    if (r?.result !== 'sent') return `The email was not sent: ${r?.error === 'Unknown email kind' ? 'update the Google Sheet script first (Receivables, Automator Settings)' : r?.error || 'no answer from the Google Sheet script'}`;
+    return r.note ? `Email sent, but ${r.note}.` : '';
+  } catch (e) {
+    return `The email was not sent: ${e.message}`;
+  }
+}
+
+function leaveHtml(who, l, extra, link) {
+  const dates = l.start === l.end ? fmt(l.start) : `${fmt(l.start)} to ${fmt(l.end)}`;
+  return `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a">${extra}
+    <table style="border-collapse:collapse;margin:12px 0">
+      <tr><td style="padding:4px 12px 4px 0;color:#6a7282">Employee</td><td style="padding:4px 0"><b>${html(who)}</b></td></tr>
+      <tr><td style="padding:4px 12px 4px 0;color:#6a7282">Type</td><td style="padding:4px 0">${LABEL[l.kind]}</td></tr>
+      <tr><td style="padding:4px 12px 4px 0;color:#6a7282">Dates</td><td style="padding:4px 0">${dates} (${l.days} working day${l.days === 1 ? '' : 's'})</td></tr>
+      <tr><td style="padding:4px 12px 4px 0;color:#6a7282">Reason</td><td style="padding:4px 0">${html(l.note)}</td></tr>
+    </table>
+    <a href="${link}" style="display:inline-block;background:#680087;color:#fff;padding:8px 16px;border-radius:8px;text-decoration:none">Open in People</a></div>`;
+}
+
+// Working days in [start, end]: weekdays that aren't company holidays (same rule as the page).
+async function workingDays(db, start, end) {
+  const [r] = await db`select count(*)::int as n from generate_series(${start}::date, ${end}::date, '1 day') d
+                       where extract(isodow from d) < 6 and not exists (select 1 from holidays h where h.day = d::date)`;
+  return r.n;
 }
 
 // Only an admin may act for someone else.
@@ -94,13 +142,47 @@ async function act(db, me, b) {
       if (end < start) throw new Bad('The end date is before the start date');
       if (!KINDS.includes(b.kind)) throw new Bad('Pick a type of leave');
       const uid = ownerOf(me, b.userId);
-      await db`insert into leaves (user_id, kind, start_date, end_date, note, created_by)
-               values (${uid}, ${b.kind}, ${start}, ${end}, ${text(b.note, 300)}, ${me.id})`;
-      return;
+      const self = uid === me.id;
+      const note = text(b.note, 300, self);
+      // Own leave is an application; an admin's entry for someone else is a record, approved as it is saved.
+      const [row] = await db`insert into leaves (user_id, kind, start_date, end_date, note, created_by, status, decided_by, decided_at)
+               values (${uid}, ${b.kind}, ${start}, ${end}, ${note}, ${me.id}, ${self ? 'pending' : 'approved'}, ${self ? null : me.id}, ${self ? null : new Date()})
+               returning id`;
+      if (!self) return;
+      let to = await db`select email from users where active and id <> ${me.id} and role <> 'finance' and 'leave_approver' = any(extra_roles)`;
+      if (!to.length) to = await db`select email from users where active and id <> ${me.id} and role = 'admin'`;
+      if (!to.length) return 'Applied. There is no leave approver to email: tick Leave approver on someone in Logins & Salaries.';
+      const l = { kind: b.kind, start, end, note, days: await workingDays(db, start, end) };
+      const who = nameOf(me);
+      return mail(db, {
+        to: to.map((r) => r.email), name: who, replyTo: me.email,
+        subject: `Leave application: ${who}, ${l.start === l.end ? fmt(start) : `${fmt(start)} to ${fmt(end)}`}`,
+        html: leaveHtml(who, l, `<p>${html(who)} has applied for leave and it is waiting for approval.</p>`, `${b.origin}/people.html?tab=approvals#leave-${row.id}`),
+      });
+    }
+    case 'decideLeave': {
+      if (!approver(me)) throw new Bad('Only a leave approver or an admin can do this');
+      const approve = b.decision === 'approved';
+      if (!approve && b.decision !== 'rejected') throw new Bad('Approve or reject');
+      const decisionNote = text(b.note, 300);
+      const [row] = await db`update leaves set status = ${b.decision}, decided_by = ${me.id}, decided_at = now(), decision_note = ${decisionNote}
+               where id = ${id(b.id)} and status = 'pending' and (user_id <> ${me.id} or ${me.role === 'admin'})
+               returning user_id, kind, to_char(start_date, 'YYYY-MM-DD') as start, to_char(end_date, 'YYYY-MM-DD') as "end", note`;
+      if (!row) throw new Bad('That application was not found, was already decided, or is your own');
+      const [who] = await db`select email, name, profile from users where id = ${row.user_id}`;
+      const l = { ...row, days: await workingDays(db, row.start, row.end) };
+      const by = nameOf(me);
+      return mail(db, {
+        to: [who.email], name: by, replyTo: me.email,
+        subject: `Leave ${approve ? 'approved' : 'not approved'}: ${l.start === l.end ? fmt(l.start) : `${fmt(l.start)} to ${fmt(l.end)}`}`,
+        html: leaveHtml(nameOf(who), l, `<p>${html(by)} has <b>${approve ? 'approved' : 'not approved'}</b> your leave application.${decisionNote ? ` Note: ${html(decisionNote)}` : ''}</p>`, `${b.origin}/people.html?tab=leave`),
+      });
     }
     case 'deleteLeave': {
-      const rows = await db`delete from leaves where id = ${id(b.id)} and (${me.role === 'admin'} or user_id = ${me.id}) returning id`;
-      if (!rows.length) throw new Bad('That entry was not found');
+      // People withdraw their own applications and leave that hasn't started; admins delete anything.
+      const rows = await db`delete from leaves where id = ${id(b.id)}
+                            and (${me.role === 'admin'} or (user_id = ${me.id} and (status <> 'approved' or start_date > current_date))) returning id`;
+      if (!rows.length) throw new Bad('That entry was not found, or it has already started (ask an admin)');
       return;
     }
     case 'addHoliday':
@@ -182,11 +264,12 @@ export default async function handler(req, res) {
     }
     if (req.method === 'GET') return res.status(200).json(await readState(db, me));
     if (req.method === 'POST') {
-      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
+      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
         return res.status(403).json({ error: 'Only an admin can do this' });
       }
-      await act(db, me, req.body || {});
-      return res.status(200).json(await readState(db, me));
+      const origin = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
+      const notice = await act(db, me, { ...req.body, origin });
+      return res.status(200).json({ ...(await readState(db, me)), notice: notice || '' });
     }
     res.status(405).json({ error: 'Method not allowed' });
   } catch (e) {

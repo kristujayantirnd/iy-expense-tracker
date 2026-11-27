@@ -416,6 +416,18 @@ function iySendJob_(job) {
       iyMarkRequestSent_(job.id); // keeps the old tab in step, so going back to the sheet timers can't send it again
       return { result: 'sent', thread: msg.getThread().getId() };
     }
+    if (job.kind === 'mail') {
+      // Plain notification (People: leave applications and decisions). Sent from job.from when that address is a
+      // Gmail "Send mail as" address of this account; otherwise from the account itself. The display name and
+      // Reply-To are the person it is on behalf of, so replies reach them.
+      const options = { htmlBody: job.html, name: job.name || 'Invincible YOU' };
+      if (job.replyTo) options.replyTo = job.replyTo;
+      if (job.cc && job.cc.length) options.cc = job.cc.join(',');
+      const aliases = job.from ? GmailApp.getAliases() : [];
+      if (job.from && aliases.indexOf(job.from) !== -1) options.from = job.from;
+      GmailApp.sendEmail(job.to.join(','), job.subject, 'Please view this email in an HTML-compatible client.', options);
+      return { result: 'sent', note: job.from && !options.from ? job.from + ' is not a "Send mail as" address of this Google account, so it was sent from the account itself' : '' };
+    }
     if (job.kind === 'reminder') {
       const thread = iyThread_(job.thread, job.to, job.invoiceNumber);
       if (!thread) return { result: 'failed', error: 'Gmail thread of the invoice email not found' };

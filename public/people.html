@@ -31,22 +31,25 @@
   </script>
   <script src="/modules.js"></script>
   <style>h1, h2, h3 { font-family: Literata, Georgia, serif; }</style>
+  <style type="text/tailwindcss">
+    .card { @apply bg-white border border-slate-700 rounded-2xl shadow-sm; }
+    .inp { @apply w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-blue-500 disabled:opacity-60; }
+    .lbl { @apply block text-xs font-medium text-slate-300 mb-1; }
+    .btn { @apply px-3 py-2 rounded-lg text-xs font-semibold border border-slate-700 bg-white hover:bg-slate-800 text-slate-200 transition inline-flex items-center gap-1.5; }
+    .btn-primary { @apply px-3 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white transition inline-flex items-center gap-1.5 disabled:opacity-60; }
+    .th { @apply px-3 py-2 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap; }
+    .td { @apply px-3 py-2 text-sm border-t border-slate-700 align-top; }
+    .tab { @apply px-3 py-2 text-sm font-medium rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 whitespace-nowrap; }
+  </style>
   <style>
-    .inp { width: 100%; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 12px; padding: 8px 12px; font-size: 12px; color: #1a1a1a; }
-    .inp:focus { outline: none; border-color: #680087; }
-    .lbl { display: block; font-size: 12px; font-weight: 500; color: #364153; margin-bottom: 4px; }
-    .btn { padding: 8px 16px; border-radius: 12px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
-    .btn-p { background: #680087; color: #fff; } .btn-p:hover { background: #7a1a9a; }
-    .btn-s { background: #fff; border: 1px solid #e5e7eb; color: #364153; } .btn-s:hover { background: #f3f4f6; }
-    .th { text-align: left; padding: 8px 12px; font-size: 11px; font-weight: 600; color: #6a7282; text-transform: uppercase; letter-spacing: .03em; }
-    .td { padding: 10px 12px; font-size: 13px; border-top: 1px solid #e5e7eb; vertical-align: top; }
-    .tab { padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; color: #484848; }
-    .tab[aria-selected="true"] { background: #680087; color: #fff; }
+    .th.text-right { text-align: right; }
+    .tab[aria-selected="true"] { background: #f8eefb; color: #550070; }
     .chip { display: block; border-radius: 6px; padding: 1px 6px; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .k-leave { background: #f0dcf6; color: #550070; } .k-sick { background: #fee2e2; color: #991b1b; } .k-travel { background: #dbeafe; color: #1e40af; }
-    .k-wfe { background: #d1fae5; color: #065f46; } .k-unavailable { background: #e5e7eb; color: #364153; }
+    .k-wfe { background: #d1fae5; color: #065f46; } .k-unavailable { background: #e5e7eb; color: #364153; } .k-hol { background: #fef3c7; color: #92400e; }
+    .s-pending { background: #fef3c7; color: #92400e; } .s-approved { background: #d1fae5; color: #065f46; } .s-rejected { background: #fee2e2; color: #991b1b; }
     .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-    .day { min-height: 84px; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+    .day { min-height: 84px; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 4px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .day.off { background: #f3f4f6; } .day.today { border-color: #680087; box-shadow: inset 0 0 0 1px #680087; }
     @media (max-width: 640px) { .day { min-height: 56px; } .chip { font-size: 9px; padding: 0 3px; } }
   </style>
@@ -59,68 +62,90 @@
         <img src="/iy-lockup.png" alt="Invincible YOU" class="h-7 sm:h-9 w-auto">
         <div class="hidden md:block border-l border-slate-700 pl-4 min-w-0">
           <h1 class="text-base font-semibold tracking-tight text-slate-100 truncate">People</h1>
-          <p class="text-xs text-slate-400 truncate">Team, leave, holidays, onboarding and documents</p>
+          <p class="text-xs text-slate-400 truncate">Team, leave, holidays, profiles and salaries</p>
         </div>
       </div>
       <div class="flex items-center gap-2">
         <nav id="moduleNav" class="hidden"></nav>
         <span id="currentUser" class="hidden sm:inline text-xs text-slate-400"></span>
+        <button onclick="openPassword()" title="Change password" aria-label="Change password" class="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800"><i class="fa-solid fa-key"></i></button>
         <button onclick="logout()" title="Sign out" aria-label="Sign out" class="p-2 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800"><i class="fa-solid fa-right-from-bracket"></i></button>
       </div>
     </div>
   </header>
 
   <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
-    <div id="tabs" role="tablist" class="flex flex-wrap gap-1 bg-white border border-slate-700 rounded-xl p-1 w-fit max-w-full"></div>
+    <nav id="tabs" role="tablist" class="flex gap-1 overflow-x-auto"></nav>
 
     <!-- TEAM -->
-    <section id="p-team" class="space-y-3" hidden>
+    <section id="p-team" class="card p-4 space-y-3" hidden>
       <div class="flex flex-wrap items-center gap-2 justify-between">
         <input id="teamSearch" type="search" placeholder="Search name, team or email" class="inp max-w-xs" oninput="renderTeam()" aria-label="Search people">
         <label class="text-xs text-slate-400 flex items-center gap-2"><input type="checkbox" id="showExited" onchange="renderTeam()"> Show people who have left</label>
       </div>
-      <div class="bg-white border border-slate-700 rounded-2xl overflow-x-auto">
+      <div class="overflow-x-auto">
         <table class="w-full"><thead><tr><th class="th">Name</th><th class="th">Team</th><th class="th">Reports to</th><th class="th">Work email</th><th class="th">Phone</th><th class="th">Joined</th><th class="th">Status</th><th class="th"></th></tr></thead>
         <tbody id="teamBody"></tbody></table>
       </div>
-      <p class="text-[11px] text-slate-400">New people are added as logins in Invoicing → Users. Phone comes from each person's own profile.</p>
+      <p class="text-[11px] text-slate-400">New people are added in Logins &amp; Salaries. Phone comes from each person's own profile.</p>
     </section>
 
-    <!-- LEAVE -->
-    <section id="p-leave" class="space-y-3" hidden>
-      <div class="flex flex-wrap items-center gap-2 justify-between">
-        <div class="flex items-center gap-2">
-          <button class="btn btn-s" onclick="shiftMonth(-1)" aria-label="Previous month"><i class="fa-solid fa-chevron-left"></i></button>
-          <h2 id="monthTitle" class="text-lg font-bold text-slate-100 min-w-[160px] text-center"></h2>
-          <button class="btn btn-s" onclick="shiftMonth(1)" aria-label="Next month"><i class="fa-solid fa-chevron-right"></i></button>
-          <button class="btn btn-s" onclick="shiftMonth(0)">Today</button>
+    <!-- LEAVE CALENDAR (approved leave) + my applications -->
+    <section id="p-leave" class="space-y-4" hidden>
+      <div class="card p-4 space-y-3">
+        <div class="flex flex-wrap items-center gap-2 justify-between">
+          <div class="flex items-center gap-2">
+            <button class="btn" onclick="shiftMonth(-1)" aria-label="Previous month"><i class="fa-solid fa-chevron-left"></i></button>
+            <h2 id="monthTitle" class="text-lg font-semibold text-slate-100 min-w-[160px] text-center"></h2>
+            <button class="btn" onclick="shiftMonth(1)" aria-label="Next month"><i class="fa-solid fa-chevron-right"></i></button>
+            <button class="btn" onclick="shiftMonth(0)">Today</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="leaveWho" class="inp !w-auto !py-1.5" onchange="renderLeave()" aria-label="Show whose leave"></select>
+            <button class="btn-primary" onclick="openLeave()"><i class="fa-solid fa-plus"></i> Apply for leave</button>
+          </div>
         </div>
-        <div class="flex items-center gap-2">
-          <select id="leaveWho" class="inp w-auto" onchange="renderLeave()" aria-label="Show whose leave"></select>
-          <button class="btn btn-p" onclick="openLeave()"><i class="fa-solid fa-plus"></i> Add leave</button>
-        </div>
+        <div id="legend" class="flex flex-wrap gap-2 text-xs"></div>
+        <div class="cal text-[11px] font-semibold text-slate-500 text-center"><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div></div>
+        <div id="calendar" class="cal"></div>
+        <p class="text-[11px] text-slate-400">The calendar shows approved leave only.</p>
       </div>
-      <div id="legend" class="flex flex-wrap gap-2 text-xs"></div>
-      <div class="cal text-[11px] font-semibold text-slate-500 text-center"><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div></div>
-      <div id="calendar" class="cal"></div>
-      <h3 class="text-sm font-bold text-slate-100 pt-2">Leave this month</h3>
-      <div class="bg-white border border-slate-700 rounded-2xl overflow-x-auto">
-        <table class="w-full"><thead><tr><th class="th">Who</th><th class="th">Type</th><th class="th">Dates</th><th class="th">Working days</th><th class="th">Note</th><th class="th"></th></tr></thead>
-        <tbody id="leaveBody"></tbody></table>
+      <div class="card p-4 space-y-3">
+        <div class="flex flex-wrap items-end justify-between gap-2">
+          <h3 class="text-base font-semibold text-slate-100">My leave</h3>
+          <p id="plBalance" class="text-sm text-slate-300"></p>
+        </div>
+        <div class="overflow-x-auto"><table class="w-full"><thead><tr><th class="th">Type</th><th class="th">Dates</th><th class="th">Working days</th><th class="th">Reason</th><th class="th">Status</th><th class="th"></th></tr></thead>
+          <tbody id="myLeaveBody"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- APPROVALS (leave approvers, admins) -->
+    <section id="p-approvals" class="space-y-4" hidden>
+      <div class="card p-4 space-y-3">
+        <h2 class="text-lg font-semibold text-slate-100">Waiting for approval</h2>
+        <div class="overflow-x-auto"><table class="w-full"><thead><tr><th class="th">Employee</th><th class="th">Type</th><th class="th">Dates</th><th class="th">Working days</th><th class="th">Reason</th><th class="th">Applied</th><th class="th"></th></tr></thead>
+          <tbody id="pendingBody"></tbody></table></div>
+      </div>
+      <div class="card p-4 space-y-3">
+        <h3 class="text-base font-semibold text-slate-100">Recently decided</h3>
+        <div class="overflow-x-auto"><table class="w-full"><thead><tr><th class="th">Employee</th><th class="th">Type</th><th class="th">Dates</th><th class="th">Status</th><th class="th">Decided</th><th class="th"></th></tr></thead>
+          <tbody id="decidedBody"></tbody></table></div>
       </div>
     </section>
 
     <!-- HOLIDAYS -->
-    <section id="p-holidays" class="space-y-3" hidden>
+    <section id="p-holidays" class="card p-4 space-y-3" hidden>
       <div class="flex flex-wrap items-center gap-2 justify-between">
-        <select id="fyPick" class="inp w-auto" onchange="renderHolidays()" aria-label="Financial year"></select>
+        <div class="flex items-center gap-3"><select id="fyPick" class="inp !w-auto !py-1.5" onchange="renderHolidays()" aria-label="Financial year"></select>
+          <span id="plNote" class="text-sm text-slate-300"></span></div>
         <form id="holidayForm" class="flex flex-wrap gap-2" onsubmit="addHoliday(event)" hidden>
-          <input type="date" id="hDay" required class="inp w-auto" aria-label="Holiday date">
-          <input id="hName" required maxlength="80" placeholder="Holiday name" class="inp w-56" aria-label="Holiday name">
-          <button class="btn btn-p"><i class="fa-solid fa-plus"></i> Add holiday</button>
+          <input type="date" id="hDay" required class="inp !w-auto !py-1.5" aria-label="Holiday date">
+          <input id="hName" required maxlength="80" placeholder="Holiday name" class="inp !w-56 !py-1.5" aria-label="Holiday name">
+          <button class="btn-primary"><i class="fa-solid fa-plus"></i> Add holiday</button>
         </form>
       </div>
-      <div class="bg-white border border-slate-700 rounded-2xl overflow-x-auto">
+      <div class="overflow-x-auto">
         <table class="w-full"><thead><tr><th class="th">Date</th><th class="th">Day</th><th class="th">Holiday</th><th class="th"></th></tr></thead>
         <tbody id="holidayBody"></tbody></table>
       </div>
@@ -128,10 +153,10 @@
 
     <!-- ONBOARDING & EXITS -->
     <section id="p-checklists" class="space-y-3" hidden>
-      <form id="startForm" class="flex flex-wrap gap-2" onsubmit="startChecklist(event)" hidden>
-        <select id="startWho" class="inp w-auto" aria-label="Person"></select>
-        <select id="startKind" class="inp w-auto" aria-label="Checklist"><option value="onboarding">Onboarding</option><option value="exit">Exit</option></select>
-        <button class="btn btn-p"><i class="fa-solid fa-list-check"></i> Start checklist</button>
+      <form id="startForm" class="card p-4 flex flex-wrap gap-2" onsubmit="startChecklist(event)" hidden>
+        <select id="startWho" class="inp !w-auto" aria-label="Person"></select>
+        <select id="startKind" class="inp !w-auto" aria-label="Checklist"><option value="onboarding">Onboarding</option><option value="exit">Exit</option></select>
+        <button class="btn-primary"><i class="fa-solid fa-list-check"></i> Start checklist</button>
       </form>
       <p class="text-[11px] text-slate-400">Setting a last working day on someone (Team → Edit) starts their exit checklist.</p>
       <div id="checklistCards" class="grid gap-3 md:grid-cols-2"></div>
@@ -139,24 +164,73 @@
 
     <!-- DOCUMENTS -->
     <section id="p-docs" class="space-y-3" hidden>
-      <form class="bg-white border border-slate-700 rounded-2xl p-4 grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] items-end" onsubmit="uploadDoc(event)">
+      <form class="card p-4 grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] items-end" onsubmit="uploadDoc(event)">
         <div id="docWhoWrap" hidden><label class="lbl" for="docWho">Person</label><select id="docWho" class="inp" onchange="renderDocs()"></select></div>
         <div><label class="lbl" for="docTitle">Document name *</label><input id="docTitle" required maxlength="120" placeholder="e.g. PAN card" class="inp"></div>
         <div><label class="lbl" for="docFile">File (PDF, JPEG or PNG, 2 MB) *</label><input id="docFile" type="file" required accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" class="inp"></div>
-        <button id="docSave" class="btn btn-p justify-center"><i class="fa-solid fa-upload"></i> Upload</button>
+        <button id="docSave" class="btn-primary justify-center"><i class="fa-solid fa-upload"></i> Upload</button>
       </form>
-      <div class="bg-white border border-slate-700 rounded-2xl overflow-x-auto">
+      <div class="card overflow-x-auto">
         <table class="w-full"><thead><tr><th class="th">Document</th><th class="th">Whose</th><th class="th">Uploaded</th><th class="th">Size</th><th class="th"></th></tr></thead>
         <tbody id="docBody"></tbody></table>
       </div>
       <p class="text-[11px] text-slate-400">Only the person and admins can see these.</p>
     </section>
+
+    <!-- MY PROFILE (moved from Invoicing; saved through /api/payouts) -->
+    <section id="p-profile" class="card p-4" hidden>
+      <h2 class="text-lg font-semibold text-slate-100 mb-1">My Profile</h2>
+      <p class="text-xs text-slate-400 mb-4">These details print on every invoice you raise. Approved invoices keep the details they had when approved.</p>
+      <form onsubmit="saveProfile(event)" class="grid sm:grid-cols-2 gap-3">
+        <div><label class="lbl" for="p-name">Name *</label><input id="p-name" class="inp" required maxlength="300"></div>
+        <div><label class="lbl" for="p-phone">Contact number</label><input id="p-phone" class="inp" maxlength="300"></div>
+        <div class="sm:col-span-2"><label class="lbl" for="p-address">Address</label><textarea id="p-address" rows="2" class="inp" maxlength="300"></textarea></div>
+        <div><label class="lbl" for="p-pan">PAN</label><input id="p-pan" class="inp uppercase" maxlength="300"></div>
+        <div><label class="lbl" for="p-accountNumber">Bank account number</label><input id="p-accountNumber" class="inp" maxlength="300"></div>
+        <div><label class="lbl" for="p-bank">Bank</label><input id="p-bank" class="inp" maxlength="300"></div>
+        <div><label class="lbl" for="p-branch">Branch</label><input id="p-branch" class="inp" maxlength="300"></div>
+        <div><label class="lbl" for="p-ifsc">IFSC</label><input id="p-ifsc" class="inp uppercase" maxlength="300"></div>
+        <div>
+          <label class="lbl" for="p-signature">Signature (PNG/JPG, under 300 KB)</label>
+          <input id="p-signature" type="file" accept="image/png,image/jpeg" onchange="pickSignature(this)" class="text-xs">
+          <p id="sigStatus" class="text-xs text-slate-400 mt-1"></p>
+          <img id="sigPreview" alt="Signature preview" class="hidden mt-2 max-h-16 border border-slate-700 rounded">
+        </div>
+        <div class="sm:col-span-2"><button class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save profile</button></div>
+      </form>
+    </section>
+
+    <!-- EMPLOYEES SALARY (admin, management) -->
+    <section id="p-salaries" class="card p-4 space-y-3" hidden>
+      <div class="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-semibold text-slate-100">Employees Salary</h2>
+          <p class="text-xs text-slate-400">Current salaries (ⓘ shows earlier ones) and every salary revision with its effective date.<span id="historyHint"> Record a hike by editing the login's salary in Logins &amp; Salaries.</span></p>
+        </div>
+        <select id="historyUser" onchange="renderSalaryHistory()" class="inp !w-auto !py-1.5 text-xs" aria-label="Show salary history for"></select>
+      </div>
+      <div class="overflow-x-auto"><table class="w-full" id="currentSalaryTable"></table></div>
+      <h3 class="text-base font-semibold text-slate-100 pt-2">Salary History</h3>
+      <div class="overflow-x-auto"><table class="w-full" id="historyTable"></table></div>
+    </section>
+
+    <!-- LOGINS & SALARIES (admin) -->
+    <section id="p-users" class="card p-4 space-y-3" hidden>
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-semibold text-slate-100">Logins & Salaries</h2>
+          <p class="text-xs text-slate-400">Every login is an employee: these names and salaries are the Expense Dashboard's Employee Directory. Role only adds access.</p>
+        </div>
+        <button onclick="openUser()" class="btn-primary"><i class="fa-solid fa-user-plus"></i>Add login</button>
+      </div>
+      <div class="overflow-x-auto"><table class="w-full" id="userTable"></table></div>
+    </section>
   </main>
 
   <!-- MODAL: EDIT PERSON (admin) -->
-  <div id="personModal" class="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-    <form onsubmit="savePerson(event)" class="bg-white border border-slate-700 w-full max-w-lg rounded-2xl shadow-2xl p-6 space-y-3 max-h-[90vh] overflow-y-auto">
-      <div class="flex justify-between items-center"><h3 id="personTitle" class="text-sm font-bold text-slate-100"></h3>
+  <div id="personModal" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4 hidden">
+    <form onsubmit="savePerson(event)" class="card w-full max-w-lg p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center"><h3 id="personTitle" class="text-lg font-semibold text-slate-100"></h3>
         <button type="button" onclick="closeModal('personModal')" aria-label="Close" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button></div>
       <div class="grid sm:grid-cols-2 gap-3">
         <div><label class="lbl" for="pTeam">Team</label><input id="pTeam" maxlength="80" list="teamList" class="inp"><datalist id="teamList"></datalist></div>
@@ -166,47 +240,116 @@
         <div><label class="lbl" for="pExit">Last working day</label><input id="pExit" type="date" class="inp"></div>
         <div><label class="lbl" for="pReason">Reason for leaving</label><input id="pReason" maxlength="300" class="inp"></div>
       </div>
-      <div class="flex justify-end gap-2 pt-2"><button type="button" class="btn btn-s" onclick="closeModal('personModal')">Cancel</button><button class="btn btn-p">Save</button></div>
+      <div class="flex justify-end gap-2 pt-2"><button type="button" class="btn" onclick="closeModal('personModal')">Cancel</button><button class="btn-primary">Save</button></div>
     </form>
   </div>
 
-  <!-- MODAL: ADD LEAVE -->
-  <div id="leaveModal" class="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-    <form onsubmit="saveLeave(event)" class="bg-white border border-slate-700 w-full max-w-md rounded-2xl shadow-2xl p-6 space-y-3">
-      <div class="flex justify-between items-center"><h3 class="text-sm font-bold text-slate-100">Add leave</h3>
+  <!-- MODAL: APPLY FOR LEAVE -->
+  <div id="leaveModal" class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4 hidden">
+    <form onsubmit="saveLeave(event)" class="card w-full max-w-md p-5 space-y-3">
+      <div class="flex justify-between items-center"><h3 id="leaveTitle" class="text-lg font-semibold text-slate-100">Apply for leave</h3>
         <button type="button" onclick="closeModal('leaveModal')" aria-label="Close" class="text-slate-400"><i class="fa-solid fa-xmark text-lg"></i></button></div>
-      <div id="lWhoWrap"><label class="lbl" for="lWho">Who</label><select id="lWho" class="inp"></select></div>
-      <div><label class="lbl" for="lKind">Type</label><select id="lKind" class="inp"></select></div>
+      <div id="lWhoWrap"><label class="lbl" for="lWho">For</label><select id="lWho" class="inp" onchange="leaveDays()"></select>
+        <p class="text-[11px] text-slate-400 mt-1">Leave you enter for someone else is recorded as approved. Your own goes to the leave approvers.</p></div>
+      <div><label class="lbl" for="lKind">Type</label><select id="lKind" class="inp" onchange="leaveDays()"></select></div>
       <div class="grid grid-cols-2 gap-3">
         <div><label class="lbl" for="lStart">From *</label><input id="lStart" type="date" required class="inp"></div>
         <div><label class="lbl" for="lEnd">To *</label><input id="lEnd" type="date" required class="inp"></div>
       </div>
-      <div><label class="lbl" for="lNote">Note</label><input id="lNote" maxlength="300" class="inp"></div>
+      <div><label class="lbl" for="lNote" id="lNoteLabel">Reason *</label><textarea id="lNote" rows="2" maxlength="300" class="inp"></textarea></div>
       <p id="lDays" class="text-xs text-slate-400"></p>
-      <div class="flex justify-end gap-2"><button type="button" class="btn btn-s" onclick="closeModal('leaveModal')">Cancel</button><button class="btn btn-p">Add</button></div>
+      <div class="flex justify-end gap-2"><button type="button" class="btn" onclick="closeModal('leaveModal')">Cancel</button><button id="lSave" class="btn-primary">Apply</button></div>
+    </form>
+  </div>
+
+  <!-- MODAL: LOGIN (admin) -->
+  <div id="userModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4">
+    <form onsubmit="saveUser(event)" class="card w-full max-w-md p-5 space-y-3 max-h-[92vh] overflow-y-auto">
+      <h3 id="userTitle" class="text-lg font-semibold text-slate-100"></h3>
+      <div><label class="lbl" for="u-name">Name</label><input id="u-name" required maxlength="100" class="inp"></div>
+      <div><label class="lbl" for="u-email">Email</label><input id="u-email" type="email" required class="inp"></div>
+      <div><label class="lbl" for="u-role">Role</label>
+        <select id="u-role" class="inp"><option value="employee">Employee</option><option value="management">Management</option><option value="admin">Admin</option><option value="finance">Finance Team (outside; views approved invoices only)</option></select>
+      </div>
+      <label class="flex items-start gap-2 text-sm text-slate-200"><input id="u-ptAdmin" type="checkbox" class="mt-1">
+        <span>Project Tracker admin<span class="block text-xs text-slate-400">Extra role: full admin rights in the Project Tracker. Every other module still follows the Role above.</span></span></label>
+      <label class="flex items-start gap-2 text-sm text-slate-200"><input id="u-financeAdmin" type="checkbox" class="mt-1">
+        <span>Finance Admin<span class="block text-xs text-slate-400">Extra role: opens Receivables and runs the Client Invoice Automator (request invoices, email clients, clients and settings). Every other module still follows the Role above.</span></span></label>
+      <label class="flex items-start gap-2 text-sm text-slate-200"><input id="u-leaveApprover" type="checkbox" class="mt-1">
+        <span>Leave approver<span class="block text-xs text-slate-400">Extra role: gets an email for every leave application and approves or rejects them in People, Approvals.</span></span></label>
+      <div><label class="lbl" for="u-salary">Monthly salary (Rs.) — used on salary invoices and in the Expense Dashboard (all roles)</label><input id="u-salary" type="number" min="0" step="0.01" class="inp" oninput="toggleRevision()"></div>
+      <div id="u-revBox" class="hidden grid sm:grid-cols-2 gap-3 bg-blue-50 rounded-xl p-3">
+        <p class="sm:col-span-2 text-xs text-slate-300"><b>Salary revision</b>: <span id="u-revChange"></span>. It is recorded in Salary History; salary invoices dated from this day use the new amount.</p>
+        <div><label class="lbl" for="u-effective">Effective from</label><input id="u-effective" type="date" class="inp"></div>
+        <div><label class="lbl" for="u-revNote">Note (optional)</label><input id="u-revNote" maxlength="300" placeholder="e.g. Annual hike approved" class="inp"></div>
+      </div>
+      <div><label class="lbl" for="u-password" id="u-passwordLabel">Password</label><input id="u-password" type="password" minlength="8" autocomplete="new-password" class="inp"></div>
+      <label class="flex items-start gap-2 text-sm text-slate-200"><input id="u-active" type="checkbox" class="mt-1" checked>
+        <span>Active<span class="block text-xs text-slate-400">Untick to block this person from signing in or using the app. Their invoices are kept.</span></span></label>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeModal('userModal')" class="btn">Cancel</button>
+        <button class="btn-primary">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- EARLIER SALARIES -->
+  <div id="earlierModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeModal('earlierModal')">
+    <div class="card w-full max-w-lg p-5 space-y-3 max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 id="earlierTitle" class="text-lg font-semibold text-slate-100"></h3>
+        <button type="button" onclick="closeModal('earlierModal')" aria-label="Close" class="p-1 text-slate-400"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <p id="earlierLatest" class="text-sm text-slate-300"></p>
+      <div class="overflow-x-auto"><table class="w-full" id="earlierTable"></table></div>
+    </div>
+  </div>
+
+  <!-- CHANGE PASSWORD -->
+  <div id="passwordModal" class="fixed inset-0 bg-black/40 z-40 hidden flex items-center justify-center p-4">
+    <form onsubmit="savePassword(event)" class="card w-full max-w-sm p-5 space-y-3">
+      <h3 class="text-lg font-semibold text-slate-100">Change password</h3>
+      <div><label class="lbl" for="pw-current">Current password</label><input id="pw-current" type="password" required autocomplete="current-password" class="inp"></div>
+      <div><label class="lbl" for="pw-new">New password (8+ characters)</label><input id="pw-new" type="password" required minlength="8" autocomplete="new-password" class="inp"></div>
+      <div><label class="lbl" for="pw-confirm">Repeat new password</label><input id="pw-confirm" type="password" required minlength="8" autocomplete="new-password" class="inp"></div>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeModal('passwordModal')" class="btn">Cancel</button>
+        <button class="btn-primary">Change password</button>
+      </div>
     </form>
   </div>
 
   <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
 
   <script>
-    const KIND_LABEL = { leave: 'Leave', sick: 'Sick leave', travel: 'Travel', wfe: 'Work from elsewhere', unavailable: 'Unavailable' };
-    let S = null;
+    const KIND_LABEL = { leave: 'Leave (PL)', sick: 'Sick leave', travel: 'Travel', wfe: 'Work from elsewhere', unavailable: 'Unavailable' };
+    const STATUS_LABEL = { pending: 'Waiting for approval', approved: 'Approved', rejected: 'Not approved' };
+    const PROFILE_FIELDS = ['name', 'address', 'phone', 'accountNumber', 'branch', 'bank', 'ifsc', 'pan'];
+    let S = null;   // /api/people
+    let P = null;   // /api/payouts (profile, logins, salaries)
     let tab = 'team';
     let month = new Date(); month.setDate(1);
     let editingId = null;
+    let pendingSignature;
     const $ = (id) => document.getElementById(id);
     const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const rs = (n) => 'Rs. ' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const isAdmin = () => S.me.role === 'admin';
     const isStaff = () => S.me.role !== 'employee';
     const nameOf = (id) => S.people.find((p) => p.id === id)?.name || '—';
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const ymd = iso;
     const today = iso(new Date());
     const fmt = (s) => s ? new Date(s + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    const showDate = fmt;
+    const dates = (l) => fmt(l.start) + (l.end !== l.start ? ' – ' + fmt(l.end) : '');
     const current = (p) => p.active && (!p.exitDate || p.exitDate >= today);
+    const pill = (cls, text) => `<span class="chip ${cls} !inline-block">${text}</span>`;
+    const closeModal = (id) => $(id).classList.add('hidden');
+    const openModal = (id) => $(id).classList.remove('hidden');
 
-    async function api(method, body, query = '') {
-      const res = await fetch('/api/people' + query, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    async function call(url, method, body) {
+      const res = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) { location.href = '/payouts.html?next=people'; throw new Error('Please sign in'); }
       if (res.status === 403 && method === 'GET') { location.href = '/payouts.html'; throw new Error('Please sign in'); }
@@ -214,19 +357,33 @@
       return data;
     }
     async function act(body, okMsg) {
-      try { S = await api('POST', body); render(); if (okMsg) toast(okMsg, 'success'); return true; }
-      catch (e) { if (e.message !== 'Please sign in') toast(e.message, 'error'); return false; }
+      try {
+        S = await call('/api/people', 'POST', body);
+        render();
+        if (S.notice) toast(S.notice, /not sent/.test(S.notice) ? 'error' : 'info', 9000);
+        else if (okMsg) toast(okMsg, 'success');
+        return true;
+      } catch (e) { if (e.message !== 'Please sign in') toast(e.message, 'error'); return false; }
     }
-    function toast(msg, type = 'info') {
+    // Profile, logins and salaries still live in the Invoicing API.
+    async function post(body, okMsg) {
+      try {
+        P = await call('/api/payouts', 'POST', body);
+        S = await call('/api/people', 'GET'); // names, roles and logins show in People too
+        render();
+        if (okMsg) toast(okMsg, 'success');
+        return true;
+      } catch (e) { if (e.message !== 'Please sign in') toast(e.message, 'error'); return false; }
+    }
+    function toast(msg, type = 'info', ms = 3500) {
       const cls = type === 'success' ? 'border-emerald-500 text-emerald-700' : type === 'error' ? 'border-red-500 text-red-700' : 'border-blue-500 text-blue-700';
       const el = document.createElement('div');
-      el.className = `pointer-events-auto bg-white border ${cls} px-4 py-2.5 rounded-xl shadow-xl text-xs font-medium`;
+      el.className = `pointer-events-auto bg-white border ${cls} px-4 py-2.5 rounded-xl shadow-xl text-xs font-medium max-w-sm`;
       el.setAttribute('role', 'status');
       el.textContent = msg;
       $('toastContainer').appendChild(el);
-      setTimeout(() => el.remove(), 3500);
+      setTimeout(() => el.remove(), ms);
     }
-    function closeModal(id) { $(id).classList.add('hidden'); }
     async function logout() { await fetch('/api/logout', { method: 'POST' }).catch(() => {}); location.href = '/payouts.html'; }
 
     // Working days in [start, end]: weekdays that aren't company holidays.
@@ -239,16 +396,35 @@
       }
       return n;
     }
+    const fyOf = (s) => { const [y, m] = s.split('-').map(Number); return m >= 4 ? y : y - 1; };
+    // PL taken this financial year: approved or waiting, counted on the days that fall in the year.
+    function plUsed(userId, fy = fyOf(today)) {
+      const from = `${fy}-04-01`, to = `${fy + 1}-03-31`;
+      return S.leaves.filter((l) => l.userId === userId && l.kind === 'leave' && l.status !== 'rejected' && l.end >= from && l.start <= to)
+        .reduce((n, l) => n + workingDays(l.start < from ? from : l.start, l.end > to ? to : l.end), 0);
+    }
+
+    function tabList() {
+      const r = S.me.role;
+      return [['team', 'Team'], ['leave', 'Leave calendar'],
+        ...(S.me.approver ? [['approvals', `Approvals${pendingCount() ? ` (${pendingCount()})` : ''}`]] : []),
+        ['holidays', 'Holidays'], ...(isStaff() ? [['checklists', 'Onboarding & exits']] : []),
+        ['docs', isAdmin() ? 'Documents' : 'My documents'], ['profile', 'My Profile'],
+        ...(r !== 'employee' ? [['salaries', 'Employees Salary']] : []), ...(r === 'admin' ? [['users', 'Logins & Salaries']] : [])];
+    }
+    const pendingCount = () => S.leaves.filter((l) => l.status === 'pending' && (l.userId !== S.me.id || isAdmin())).length;
 
     function render() {
       $('currentUser').innerText = S.me.email;
       renderModules($('moduleNav'), { role: S.me.role, ptLinked: S.me.ptLinked, extraRoles: S.me.extraRoles, current: 'people' });
-      const tabs = [['team', 'Team'], ['leave', 'Leave calendar'], ['holidays', 'Holidays'], ...(isStaff() ? [['checklists', 'Onboarding & exits']] : []), ['docs', isAdmin() ? 'Documents' : 'My documents']];
+      const tabs = tabList();
+      if (!tabs.some(([k]) => k === tab)) tab = 'team';
       $('tabs').innerHTML = tabs.map(([k, l]) => `<button role="tab" class="tab" aria-selected="${k === tab}" onclick="showTab('${k}')">${l}</button>`).join('');
-      for (const [k] of tabs) $('p-' + k).hidden = k !== tab;
-      ({ team: renderTeam, leave: renderLeave, holidays: renderHolidays, checklists: renderChecklists, docs: renderDocs })[tab]();
+      document.querySelectorAll('main > section').forEach((el) => { el.hidden = el.id !== 'p-' + tab; });
+      ({ team: renderTeam, leave: renderLeave, approvals: renderApprovals, holidays: renderHolidays, checklists: renderChecklists, docs: renderDocs,
+        profile: fillProfile, salaries: renderSalaryHistory, users: renderUsers })[tab]();
     }
-    function showTab(k) { tab = k; try { localStorage.setItem('peopleTab', k); } catch {} render(); }
+    function showTab(k) { tab = k; try { localStorage.setItem('peopleTab', k); } catch {} history.replaceState(null, '', '/people.html?tab=' + k); render(); }
 
     // TEAM
     function renderTeam() {
@@ -264,7 +440,7 @@
           <td class="td">${p.workEmail ? `<a class="text-blue-600 underline" href="mailto:${esc(p.workEmail)}">${esc(p.workEmail)}</a>` : ''}</td>
           <td class="td whitespace-nowrap">${esc(p.phone)}</td><td class="td whitespace-nowrap">${fmt(p.joinDate)}</td>
           <td class="td whitespace-nowrap">${status}${p.exitReason ? `<div class="text-[11px] text-slate-500">${esc(p.exitReason)}</div>` : ''}</td>
-          <td class="td">${isAdmin() ? `<button class="btn btn-s" onclick="openPerson(${p.id})"><i class="fa-solid fa-pen"></i> Edit</button>` : ''}</td></tr>`;
+          <td class="td">${isAdmin() ? `<button class="btn" onclick="openPerson(${p.id})"><i class="fa-solid fa-pen"></i> Edit</button>` : ''}</td></tr>`;
       }).join('') || '<tr><td class="td text-slate-500" colspan="8">Nobody matches.</td></tr>';
     }
     function openPerson(id) {
@@ -275,7 +451,7 @@
       $('teamList').innerHTML = [...new Set(S.people.map((x) => x.team).filter(Boolean))].map((t) => `<option value="${esc(t)}">`).join('');
       $('pReports').innerHTML = '<option value="">—</option>' + S.people.filter((x) => x.id !== id && current(x)).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
       $('pReports').value = p.reportsTo || '';
-      $('personModal').classList.remove('hidden');
+      openModal('personModal');
     }
     async function savePerson(e) {
       e.preventDefault();
@@ -284,7 +460,7 @@
       if (ok) closeModal('personModal');
     }
 
-    // LEAVE
+    // LEAVE CALENDAR: approved leave only
     function shiftMonth(n) { if (n) month.setMonth(month.getMonth() + n); else { month = new Date(); month.setDate(1); } renderLeave(); }
     function renderLeave() {
       const pick = $('leaveWho');
@@ -292,55 +468,96 @@
       pick.innerHTML = '<option value="">Everyone</option>' + S.people.filter(current).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
       pick.value = keep;
       const who = Number(pick.value) || null;
-      $('legend').innerHTML = S.kinds.map((k) => `<span class="chip k-${k}">${KIND_LABEL[k]}</span>`).join('') + '<span class="chip" style="background:#fef3c7;color:#92400e">Holiday</span>';
+      $('legend').innerHTML = S.kinds.map((k) => `<span class="chip k-${k}">${KIND_LABEL[k]}</span>`).join('') + '<span class="chip k-hol">Holiday</span>';
       $('monthTitle').innerText = month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
       const first = iso(month);
       const last = iso(new Date(month.getFullYear(), month.getMonth() + 1, 0));
-      const leaves = S.leaves.filter((l) => l.start <= last && l.end >= first && (!who || l.userId === who));
+      const leaves = S.leaves.filter((l) => l.status === 'approved' && l.start <= last && l.end >= first && (!who || l.userId === who));
       const hol = Object.fromEntries(S.holidays.map((h) => [h.day, h.name]));
       const cells = [];
-      const lead = (month.getDay() + 6) % 7;
-      for (let i = 0; i < lead; i++) cells.push('<div></div>');
+      for (let i = 0; i < (month.getDay() + 6) % 7; i++) cells.push('<div></div>');
       for (let d = new Date(month); d.getMonth() === month.getMonth(); d.setDate(d.getDate() + 1)) {
         const s = iso(d);
         const off = d.getDay() === 0 || d.getDay() === 6 || hol[s];
         const chips = leaves.filter((l) => l.start <= s && l.end >= s)
-          .map((l) => `<span class="chip k-${l.kind}" title="${esc(nameOf(l.userId))}: ${KIND_LABEL[l.kind]}${l.note ? ' – ' + esc(l.note) : ''}">${esc(nameOf(l.userId).split(' ')[0])}</span>`).join('');
+          .map((l) => `<span class="chip k-${l.kind}" title="${esc(nameOf(l.userId))}: ${KIND_LABEL[l.kind]}">${esc(nameOf(l.userId).split(' ')[0])}</span>`).join('');
         cells.push(`<div class="day${off ? ' off' : ''}${s === today ? ' today' : ''}"><span class="text-[11px] font-semibold text-slate-500">${d.getDate()}</span>
-          ${hol[s] ? `<span class="chip" style="background:#fef3c7;color:#92400e" title="${esc(hol[s])}">${esc(hol[s])}</span>` : ''}${chips}</div>`);
+          ${hol[s] ? `<span class="chip k-hol" title="${esc(hol[s])}">${esc(hol[s])}</span>` : ''}${chips}</div>`);
       }
       $('calendar').innerHTML = cells.join('');
-      $('leaveBody').innerHTML = leaves.map((l) => `<tr><td class="td font-semibold">${esc(nameOf(l.userId))}</td><td class="td"><span class="chip k-${l.kind} w-fit">${KIND_LABEL[l.kind]}</span></td>
-        <td class="td whitespace-nowrap">${fmt(l.start)}${l.end !== l.start ? ' – ' + fmt(l.end) : ''}</td><td class="td">${workingDays(l.start, l.end)}</td><td class="td">${esc(l.note)}</td>
-        <td class="td">${isAdmin() || l.userId === S.me.id ? `<button class="text-slate-400 hover:text-red-600" aria-label="Delete" onclick="deleteLeave(${l.id})"><i class="fa-solid fa-trash"></i></button>` : ''}</td></tr>`).join('')
-        || '<tr><td class="td text-slate-500" colspan="6">No leave this month.</td></tr>';
+      const used = plUsed(S.me.id);
+      $('plBalance').innerHTML = `Privilege leave this financial year: <b>${used}</b> of ${S.plDays} working days used or applied for, <b>${Math.max(0, S.plDays - used)}</b> left`;
+      const mine = S.leaves.filter((l) => l.userId === S.me.id).sort((a, b) => b.start.localeCompare(a.start));
+      $('myLeaveBody').innerHTML = mine.map((l) => `<tr><td class="td">${pill('k-' + l.kind, KIND_LABEL[l.kind])}</td><td class="td whitespace-nowrap">${dates(l)}</td>
+        <td class="td">${workingDays(l.start, l.end)}</td><td class="td">${esc(l.note)}</td>
+        <td class="td">${pill('s-' + l.status, STATUS_LABEL[l.status])}${l.decidedBy ? `<div class="text-[11px] text-slate-500">${esc(l.decidedBy)}, ${fmt(l.decidedOn)}${l.decisionNote ? ': ' + esc(l.decisionNote) : ''}</div>` : ''}</td>
+        <td class="td">${isAdmin() || l.status !== 'approved' || l.start > today ? `<button class="btn" onclick="deleteLeave(${l.id})">${l.status === 'pending' ? 'Withdraw' : 'Delete'}</button>` : ''}</td></tr>`).join('')
+        || '<tr><td class="td text-slate-500" colspan="6">You have not applied for leave yet.</td></tr>';
     }
     function openLeave() {
       $('lWhoWrap').hidden = !isAdmin();
-      $('lWho').innerHTML = S.people.filter(current).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+      $('lWho').innerHTML = S.people.filter(current).map((p) => `<option value="${p.id}">${esc(p.name)}${p.id === S.me.id ? ' (me)' : ''}</option>`).join('');
       $('lWho').value = S.me.id;
       $('lKind').innerHTML = S.kinds.map((k) => `<option value="${k}">${KIND_LABEL[k]}</option>`).join('');
       $('lStart').value = $('lEnd').value = today; $('lNote').value = '';
       leaveDays();
-      $('leaveModal').classList.remove('hidden');
+      openModal('leaveModal');
     }
     function leaveDays() {
+      const self = !isAdmin() || Number($('lWho').value) === S.me.id;
+      $('lNote').required = self;
+      $('lNoteLabel').innerText = self ? 'Reason *' : 'Note';
+      $('lSave').innerText = self ? 'Apply' : 'Add as approved';
       const a = $('lStart').value, b = $('lEnd').value;
-      $('lDays').innerText = a && b && b >= a ? `${workingDays(a, b)} working day(s), not counting weekends and holidays` : '';
+      let msg = a && b && b >= a ? `${workingDays(a, b)} working day(s), not counting weekends and holidays.` : '';
+      if (msg && $('lKind').value === 'leave') {
+        const uid = self ? S.me.id : Number($('lWho').value);
+        msg += ` PL left this year before this: ${Math.max(0, S.plDays - plUsed(uid))} of ${S.plDays}.`;
+      }
+      $('lDays').innerText = msg;
     }
     $('lStart').addEventListener('change', () => { if (!$('lEnd').value || $('lEnd').value < $('lStart').value) $('lEnd').value = $('lStart').value; leaveDays(); });
     $('lEnd').addEventListener('change', leaveDays);
     async function saveLeave(e) {
       e.preventDefault();
-      const ok = await act({ action: 'addLeave', userId: isAdmin() ? $('lWho').value : null, kind: $('lKind').value, start: $('lStart').value, end: $('lEnd').value, note: $('lNote').value }, 'Leave added');
+      $('lSave').disabled = true;
+      const self = !isAdmin() || Number($('lWho').value) === S.me.id;
+      const ok = await act({ action: 'addLeave', userId: self ? null : $('lWho').value, kind: $('lKind').value, start: $('lStart').value, end: $('lEnd').value, note: $('lNote').value },
+        self ? 'Applied. The leave approvers have been emailed.' : 'Leave added');
+      $('lSave').disabled = false;
       if (ok) closeModal('leaveModal');
     }
-    function deleteLeave(id) { if (confirm('Delete this leave entry?')) act({ action: 'deleteLeave', id }, 'Deleted'); }
+    function deleteLeave(id) { if (confirm('Withdraw / delete this leave?')) act({ action: 'deleteLeave', id }, 'Done'); }
+
+    // APPROVALS
+    function renderApprovals() {
+      const pending = S.leaves.filter((l) => l.status === 'pending').sort((a, b) => a.start.localeCompare(b.start));
+      $('pendingBody').innerHTML = pending.map((l) => {
+        const own = l.userId === S.me.id && !isAdmin();
+        const pl = l.kind === 'leave' ? `<div class="text-[11px] text-slate-500">PL used this year: ${plUsed(l.userId, fyOf(l.start))} of ${S.plDays}</div>` : '';
+        return `<tr id="leave-${l.id}"><td class="td font-semibold">${esc(nameOf(l.userId))}</td><td class="td">${pill('k-' + l.kind, KIND_LABEL[l.kind])}</td>
+        <td class="td whitespace-nowrap">${dates(l)}</td><td class="td">${workingDays(l.start, l.end)}${pl}</td><td class="td">${esc(l.note)}</td><td class="td whitespace-nowrap">${fmt(l.appliedOn)}</td>
+        <td class="td whitespace-nowrap">${own ? '<span class="text-xs text-slate-500">Your own: another approver decides</span>'
+          : `<button class="btn-primary" onclick="decide(${l.id}, 'approved')"><i class="fa-solid fa-check"></i> Approve</button> <button class="btn" onclick="decide(${l.id}, 'rejected')"><i class="fa-solid fa-xmark"></i> Reject</button>`}</td></tr>`;
+      }).join('') || '<tr><td class="td text-slate-500" colspan="7">Nothing is waiting for approval.</td></tr>';
+      const decided = S.leaves.filter((l) => l.status !== 'pending' && l.decidedOn && l.userId !== S.me.id).sort((a, b) => b.decidedOn.localeCompare(a.decidedOn)).slice(0, 20);
+      $('decidedBody').innerHTML = decided.map((l) => `<tr><td class="td">${esc(nameOf(l.userId))}</td><td class="td">${pill('k-' + l.kind, KIND_LABEL[l.kind])}</td>
+        <td class="td whitespace-nowrap">${dates(l)}</td><td class="td">${pill('s-' + l.status, STATUS_LABEL[l.status])}</td>
+        <td class="td text-xs text-slate-500">${esc(l.decidedBy || '')}, ${fmt(l.decidedOn)}${l.decisionNote ? ': ' + esc(l.decisionNote) : ''}</td>
+        <td class="td">${isAdmin() ? `<button class="text-slate-400 hover:text-red-600" aria-label="Delete" onclick="deleteLeave(${l.id})"><i class="fa-solid fa-trash"></i></button>` : ''}</td></tr>`).join('')
+        || '<tr><td class="td text-slate-500" colspan="6">None yet.</td></tr>';
+      if (location.hash) document.querySelector(location.hash)?.scrollIntoView({ block: 'center' });
+    }
+    function decide(id, decision) {
+      let note = '';
+      if (decision === 'rejected') { note = prompt('Reason for not approving (sent to the employee):', ''); if (note === null) return; }
+      act({ action: 'decideLeave', id, decision, note }, decision === 'approved' ? 'Approved and on the calendar. The employee has been emailed.' : 'Rejected. The employee has been emailed.');
+    }
 
     // HOLIDAYS, by financial year (April to March)
-    const fyOf = (s) => { const [y, m] = s.split('-').map(Number); return m >= 4 ? y : y - 1; };
     function renderHolidays() {
       $('holidayForm').hidden = !isAdmin();
+      $('plNote').innerText = `Privilege leave (PL): 2 weeks (${S.plDays} working days) a year`;
       const pick = $('fyPick');
       const years = [...new Set([fyOf(today), fyOf(today) + 1, ...S.holidays.map((h) => fyOf(h.day))])].sort();
       const keep = pick.value || String(fyOf(today));
@@ -366,23 +583,23 @@
       $('checklistCards').innerHTML = lists.map((c) => {
         const done = c.items.filter((i) => i.done).length;
         const pct = c.items.length ? Math.round(done / c.items.length * 100) : 0;
-        return `<div class="bg-white border border-slate-700 rounded-2xl p-4 space-y-2">
-          <div class="flex justify-between items-start gap-2"><div><div class="font-bold text-slate-100">${esc(nameOf(c.userId))}</div>
+        return `<div class="card p-4 space-y-2">
+          <div class="flex justify-between items-start gap-2"><div><div class="font-semibold text-slate-100">${esc(nameOf(c.userId))}</div>
             <div class="text-xs text-slate-500">${c.kind === 'exit' ? 'Exit' : 'Onboarding'} · ${done} of ${c.items.length} done</div></div>
             ${isAdmin() ? `<button class="text-slate-400 hover:text-red-600" aria-label="Delete checklist" onclick="deleteChecklist(${c.userId}, '${c.kind}')"><i class="fa-solid fa-trash"></i></button>` : ''}</div>
           <div class="h-1.5 bg-slate-800 rounded-full"><div class="h-1.5 rounded-full ${c.kind === 'exit' ? 'bg-amber-500' : 'bg-emerald-500'}" style="width:${pct}%"></div></div>
           <ul class="space-y-1">${c.items.map((it, i) => `<li class="flex items-center gap-2 text-sm">
             <input type="checkbox" id="ck-${c.userId}-${c.kind}-${i}" ${it.done ? 'checked' : ''} ${isAdmin() ? '' : 'disabled'} onchange="checkItem(${c.userId}, '${c.kind}', ${i})">
-            <label for="ck-${c.userId}-${c.kind}-${i}" class="flex-1 ${it.done ? 'line-through text-slate-500' : ''}">${esc(it.label)}${it.done && it.doneAt ? ` <span class="text-[11px] no-underline text-slate-500">(${fmt(it.doneAt)}, ${esc(it.doneBy || '')})</span>` : ''}</label>
+            <label for="ck-${c.userId}-${c.kind}-${i}" class="flex-1 ${it.done ? 'line-through text-slate-500' : ''}">${esc(it.label)}${it.done && it.doneAt ? ` <span class="text-[11px] text-slate-500">(${fmt(it.doneAt)}, ${esc(it.doneBy || '')})</span>` : ''}</label>
             ${isAdmin() ? `<button class="text-slate-400 hover:text-red-600 text-xs" aria-label="Remove step" onclick="removeItem(${c.userId}, '${c.kind}', ${i})"><i class="fa-solid fa-xmark"></i></button>` : ''}</li>`).join('')}</ul>
-          ${isAdmin() ? `<form class="flex gap-2" onsubmit="addItem(event, ${c.userId}, '${c.kind}')"><input maxlength="120" placeholder="Add a step" class="inp" aria-label="New step"><button class="btn btn-s">Add</button></form>` : ''}
+          ${isAdmin() ? `<form class="flex gap-2" onsubmit="addItem(event, ${c.userId}, '${c.kind}')"><input maxlength="120" placeholder="Add a step" class="inp" aria-label="New step"><button class="btn">Add</button></form>` : ''}
         </div>`;
       }).join('') || '<p class="text-sm text-slate-500">No checklists yet.</p>';
     }
     function startChecklist(e) { e.preventDefault(); act({ action: 'checklist', op: 'start', userId: $('startWho').value, kind: $('startKind').value }, 'Checklist started'); }
     function checkItem(userId, kind, index) { act({ action: 'checklist', op: 'toggle', userId, kind, index }); }
     function removeItem(userId, kind, index) { if (confirm('Remove this step?')) act({ action: 'checklist', op: 'remove', userId, kind, index }); }
-    function addItem(e, userId, kind) { e.preventDefault(); const label = e.target.querySelector('input').value; act({ action: 'checklist', op: 'add', userId, kind, label }); }
+    function addItem(e, userId, kind) { e.preventDefault(); act({ action: 'checklist', op: 'add', userId, kind, label: e.target.querySelector('input').value }); }
     function deleteChecklist(userId, kind) { if (confirm('Delete this whole checklist?')) act({ action: 'deleteChecklist', userId, kind }, 'Deleted'); }
 
     // DOCUMENTS
@@ -394,8 +611,7 @@
         pick.value = S.me.id;
       }
       const who = isAdmin() ? Number(pick.value) : S.me.id;
-      const rows = S.documents.filter((d) => d.userId === who);
-      $('docBody').innerHTML = rows.map((d) => `<tr><td class="td font-semibold"><a class="text-blue-600 underline" href="/api/people?doc=${d.id}" target="_blank" rel="noopener">${esc(d.title)}</a></td>
+      $('docBody').innerHTML = S.documents.filter((d) => d.userId === who).map((d) => `<tr><td class="td font-semibold"><a class="text-blue-600 underline" href="/api/people?doc=${d.id}" target="_blank" rel="noopener">${esc(d.title)}</a></td>
         <td class="td">${esc(nameOf(d.userId))}</td><td class="td whitespace-nowrap">${fmt(d.uploaded)}</td><td class="td">${(d.size / 1024).toFixed(0)} KB</td>
         <td class="td"><button class="text-slate-400 hover:text-red-600" aria-label="Delete" onclick="deleteDoc(${d.id})"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')
         || '<tr><td class="td text-slate-500" colspan="5">No documents yet.</td></tr>';
@@ -412,10 +628,150 @@
     }
     function deleteDoc(id) { if (confirm('Delete this document?')) act({ action: 'deleteDoc', id }, 'Deleted'); }
 
+    // MY PROFILE (moved from Invoicing)
+    function fillProfile() {
+      if (!P) return;
+      const p = P.me.profile || {};
+      PROFILE_FIELDS.forEach((f) => ($('p-' + f).value = p[f] || ''));
+      if (!p.name) $('p-name').value = P.me.name || '';
+      pendingSignature = undefined;
+      $('p-signature').value = '';
+      $('sigPreview').classList.add('hidden');
+      $('sigStatus').innerText = P.me.hasSignature ? 'A signature is saved. Choose a file to replace it.' : 'No signature saved yet.';
+    }
+    function pickSignature(input) {
+      const file = input.files[0];
+      if (!file) return;
+      if (file.size > 300 * 1024) { input.value = ''; return toast('Signature must be under 300 KB', 'error'); }
+      const reader = new FileReader();
+      reader.onload = () => {
+        pendingSignature = reader.result;
+        $('sigPreview').src = reader.result;
+        $('sigPreview').classList.remove('hidden');
+        $('sigStatus').innerText = 'New signature, saved when you click Save profile.';
+      };
+      reader.readAsDataURL(file);
+    }
+    async function saveProfile(e) {
+      e.preventDefault();
+      const profile = Object.fromEntries(PROFILE_FIELDS.map((f) => [f, $('p-' + f).value]));
+      if (pendingSignature !== undefined) profile.signature = pendingSignature;
+      await post({ action: 'profile', profile }, 'Profile saved');
+    }
+
+    // EMPLOYEES SALARY + LOGINS & SALARIES (moved from Invoicing)
+    const EXTRA = [['pt_admin', 'Project Tracker admin'], ['finance_admin', 'Finance Admin'], ['leave_approver', 'Leave approver']];
+    function infoBtn(u) {
+      return earlierSalaries(u.id).length ? `<button class="text-slate-400 hover:text-blue-700 mr-1" onclick="showEarlierSalaries(${u.id})" title="Earlier salaries" aria-label="Earlier salaries for ${esc(u.name || u.email)}"><i class="fa-solid fa-circle-info"></i></button>` : '';
+    }
+    const salaryCell = (u) => `${infoBtn(u)}${rs(u.salary)}${u.nextSalary != null ? `<div class="text-xs text-blue-700">${rs(u.nextSalary)} from ${showDate(u.nextFrom)}</div>` : ''}`;
+    function renderUsers() {
+      if (!P || S.me.role !== 'admin') return;
+      $('userTable').innerHTML = `<tr><th class="th">Name</th><th class="th">Email</th><th class="th">Role</th><th class="th text-right">Monthly Salary</th><th class="th">Status</th><th class="th"></th></tr>`
+        + P.users.map((u) => `<tr><td class="td">${esc(u.name || '—')}</td><td class="td">${esc(u.email)}</td><td class="td"><span class="capitalize">${u.role}</span>${EXTRA.filter(([r]) => u.extraRoles.includes(r)).map(([, label]) => ` <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 whitespace-nowrap">${label}</span>`).join('')}</td>
+          <td class="td text-right whitespace-nowrap">${salaryCell(u)}</td>
+          <td class="td"><span class="px-2 py-0.5 rounded-full text-xs font-semibold ${u.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-800 text-slate-400'}">${u.active ? 'Active' : 'Inactive'}</span></td>
+          <td class="td text-right"><button class="btn" onclick="openUser(${u.id})"><i class="fa-solid fa-pen"></i>Edit</button></td></tr>`).join('');
+    }
+    let editingUserId = null;
+    function toggleRevision() {
+      const orig = $('u-salary').dataset.original;
+      const now = Number($('u-salary').value || 0);
+      const changed = orig !== '' && Number(orig) !== now;
+      $('u-revBox').classList.toggle('hidden', !changed);
+      $('u-effective').required = changed;
+      if (changed) {
+        const diff = now - Number(orig);
+        $('u-revChange').innerText = `${rs(orig)} → ${rs(now)} (${diff >= 0 ? '+' : ''}${rs(diff).replace('Rs. -', '-Rs. ')}${Number(orig) > 0 ? `, ${diff >= 0 ? '+' : ''}${(diff / Number(orig) * 100).toFixed(1)}%` : ''})`;
+      }
+    }
+    function renderSalaryHistory() {
+      if (!P || S.me.role === 'employee') return;
+      $('currentSalaryTable').innerHTML = `<tr><th class="th">Employee</th><th class="th">Role</th><th class="th text-right">Current salary</th></tr>`
+        + P.users.filter((u) => u.active && u.role !== 'finance').map((u) => `<tr><td class="td">${esc(u.name || u.email)}</td><td class="td capitalize">${u.role}</td>
+          <td class="td text-right whitespace-nowrap">${salaryCell(u)}</td></tr>`).join('');
+      $('historyHint').classList.toggle('hidden', S.me.role !== 'admin');
+      const pick = $('historyUser');
+      const keep = pick.value;
+      pick.innerHTML = '<option value="">All employees</option>' + P.users.filter((u) => u.role !== 'finance').map((u) => `<option value="${u.id}">${esc(u.name || u.email)}</option>`).join('');
+      pick.value = keep;
+      const who = (id) => { const u = P.users.find((x) => x.id === id); return u ? u.name || u.email : ''; };
+      const list = P.revisions.filter((r) => !pick.value || r.userId === Number(pick.value))
+        .slice().sort((a, b) => who(a.userId).localeCompare(who(b.userId)) || b.effectiveDate.localeCompare(a.effectiveDate) || b.id - a.id);
+      $('historyTable').innerHTML = `<tr><th class="th">Employee</th><th class="th">Effective from</th><th class="th text-right">Previous</th><th class="th text-right">Revised</th><th class="th text-right">Change</th><th class="th">Note</th><th class="th">Recorded</th></tr>`
+        + (list.map((r) => {
+          const diff = r.oldSalary == null ? null : r.newSalary - r.oldSalary;
+          const change = diff == null ? '<span class="text-slate-400">Starting salary</span>'
+            : `<span class="${diff >= 0 ? 'text-emerald-700' : 'text-red-700'}">${diff >= 0 ? '+' : '−'}${rs(Math.abs(diff))}${r.oldSalary > 0 ? ` (${diff >= 0 ? '+' : '−'}${Math.abs(diff / r.oldSalary * 100).toFixed(1)}%)` : ''}</span>`;
+          return `<tr><td class="td">${esc(who(r.userId))}</td><td class="td whitespace-nowrap">${showDate(r.effectiveDate)}</td>
+            <td class="td text-right whitespace-nowrap">${r.oldSalary == null ? '—' : rs(r.oldSalary)}</td><td class="td text-right font-semibold whitespace-nowrap">${rs(r.newSalary)}</td>
+            <td class="td text-right whitespace-nowrap">${change}</td><td class="td">${esc(r.note)}</td>
+            <td class="td text-xs text-slate-400">${showDate(r.recordedOn)}${r.recordedBy ? ' · ' + esc(r.recordedBy) : ''}</td></tr>`;
+        }).join('') || `<tr><td class="td text-slate-400" colspan="7">No salary revisions yet.</td></tr>`);
+    }
+    function earlierSalaries(userId) {
+      const list = (P.revisions || []).filter((r) => r.userId === userId)
+        .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate) || a.id - b.id);
+      return list.slice(0, -1).reverse();
+    }
+    function showEarlierSalaries(userId) {
+      const u = P.users.find((x) => x.id === userId);
+      const all = (P.revisions || []).filter((r) => r.userId === userId)
+        .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate) || a.id - b.id);
+      const latest = all[all.length - 1];
+      $('earlierTitle').innerText = `Earlier salaries · ${u.name || u.email}`;
+      $('earlierLatest').innerText = `Latest revision: ${rs(latest.newSalary)} from ${showDate(latest.effectiveDate)}${latest.note ? ' (' + latest.note + ')' : ''}.`;
+      $('earlierTable').innerHTML = `<tr><th class="th">From</th><th class="th text-right">Salary</th><th class="th text-right">Change</th><th class="th">Note</th></tr>`
+        + earlierSalaries(userId).map((r) => {
+          const diff = r.oldSalary == null ? null : r.newSalary - r.oldSalary;
+          return `<tr><td class="td">${showDate(r.effectiveDate)}</td><td class="td text-right font-semibold">${rs(r.newSalary)}</td>
+            <td class="td text-right">${diff == null ? '<span class="text-slate-400">Starting salary</span>' : `<span class="${diff >= 0 ? 'text-emerald-700' : 'text-red-700'}">${diff >= 0 ? '+' : '−'}${rs(Math.abs(diff))}</span>`}</td>
+            <td class="td">${esc(r.note)}</td></tr>`;
+        }).join('');
+      openModal('earlierModal');
+    }
+    function openUser(id) {
+      const u = id ? P.users.find((x) => x.id === id) : null;
+      editingUserId = u ? u.id : null;
+      $('userTitle').innerText = u ? 'Edit login' : 'Add login';
+      $('u-name').value = u ? u.name : '';
+      $('u-email').value = u ? u.email : '';
+      $('u-email').disabled = Boolean(u);
+      $('u-role').value = u ? u.role : 'employee';
+      $('u-ptAdmin').checked = Boolean(u && u.extraRoles.includes('pt_admin'));
+      $('u-financeAdmin').checked = Boolean(u && u.extraRoles.includes('finance_admin'));
+      $('u-leaveApprover').checked = Boolean(u && u.extraRoles.includes('leave_approver'));
+      $('u-active').checked = u ? u.active : true;
+      $('u-active').disabled = Boolean(u && u.id === S.me.id);
+      $('u-salary').value = u ? u.latestSalary : '';
+      $('u-salary').dataset.original = u ? u.latestSalary : '';
+      $('u-effective').value = ymd(new Date());
+      $('u-revNote').value = '';
+      toggleRevision();
+      $('u-password').value = '';
+      $('u-password').required = !u;
+      $('u-passwordLabel').innerText = u ? 'New password (leave blank to keep)' : 'Password (8+ characters)';
+      openModal('userModal');
+    }
+    async function saveUser(e) {
+      e.preventDefault();
+      const user = { id: editingUserId, name: $('u-name').value, email: $('u-email').value, role: $('u-role').value,
+        extraRoles: [['u-ptAdmin', 'pt_admin'], ['u-financeAdmin', 'finance_admin'], ['u-leaveApprover', 'leave_approver']].filter(([id]) => $(id).checked).map(([, r]) => r),
+        salary: $('u-salary').value || 0, password: $('u-password').value, active: $('u-active').checked,
+        effectiveDate: $('u-effective').value, revisionNote: $('u-revNote').value };
+      if (await post({ action: 'user', user }, 'Login saved')) closeModal('userModal');
+    }
+    function openPassword() { ['pw-current', 'pw-new', 'pw-confirm'].forEach((id) => ($(id).value = '')); openModal('passwordModal'); }
+    async function savePassword(e) {
+      e.preventDefault();
+      if ($('pw-new').value !== $('pw-confirm').value) return toast('The new passwords do not match', 'error');
+      if (await post({ action: 'password', currentPassword: $('pw-current').value, newPassword: $('pw-new').value }, 'Password changed')) closeModal('passwordModal');
+    }
+
     (async () => {
-      try { tab = localStorage.getItem('peopleTab') || 'team'; } catch {}
-      try { S = await api('GET'); } catch (e) { if (e.message !== 'Please sign in') toast(e.message, 'error'); return; }
-      if (tab === 'checklists' && !isStaff()) tab = 'team';
+      try { tab = new URLSearchParams(location.search).get('tab') || localStorage.getItem('peopleTab') || 'team'; } catch {}
+      try { [S, P] = await Promise.all([call('/api/people', 'GET'), call('/api/payouts', 'GET')]); }
+      catch (e) { if (e.message !== 'Please sign in') toast(e.message, 'error'); return; }
       render();
     })();
   </script>

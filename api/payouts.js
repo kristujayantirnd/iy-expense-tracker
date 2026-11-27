@@ -156,7 +156,7 @@ async function saveInvoice(db, me, body) {
   if (!owner) throw new Bad('Employee not found');
   if (!owner.active) throw new Bad('That login is inactive');
   const self = owner.id === me.id;
-  if (!direct && !owner.profile?.name) throw new Bad(self ? 'Fill in your profile before raising an invoice' : 'That employee has not filled in their profile yet');
+  if (!direct && !owner.profile?.name) throw new Bad(self ? 'Fill in your profile (People, My Profile) before raising an invoice' : 'That employee has not filled in their profile (People, My Profile) yet');
 
   // Reimbursements collect on one open (pending or rejected) invoice per employee until it is approved.
   let incoming = body.items;
