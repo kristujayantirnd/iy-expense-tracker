@@ -429,3 +429,6 @@ alter table leaves add constraint leaves_status_check check (status in ('pending
 alter table leaves add column if not exists decided_by int references users(id) on delete set null;
 alter table leaves add column if not exists decided_at timestamptz;
 alter table leaves add column if not exists decision_note text not null default '';
+
+-- Google Calendar event of an approved leave (created by the notifications@ script; deleted with the leave).
+alter table leaves add column if not exists calendar_event_id text not null default '';

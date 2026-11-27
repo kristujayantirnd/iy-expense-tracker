@@ -211,6 +211,26 @@
       </div>
     </section>
 
+    <!-- LEAVE -->
+    <section id="s-leave" class="space-y-4" hidden>
+      <form onsubmit="saveLeave(event)" class="card p-4 space-y-4">
+        <div>
+          <h2 class="text-lg font-semibold text-slate-100">Maximum leave per year</h2>
+          <p class="text-xs text-slate-400">Working days each person may take of each type in a financial year (April to March). Leave waiting for approval counts too, and an application over the maximum is refused. Leave empty for no limit; 0 means that type can't be taken.</p>
+        </div>
+        <div id="allowanceFields" class="grid sm:grid-cols-3 gap-3"></div>
+        <div class="border-t border-slate-700 pt-4 space-y-2">
+          <h2 class="text-lg font-semibold text-slate-100">Google Calendar</h2>
+          <label class="flex items-start gap-2 text-sm text-slate-200"><input id="calOn" type="checkbox" class="mt-1">
+            <span>Put approved leave on Google Calendar<span class="block text-xs text-slate-400">Each approved leave becomes an all-day event with the employee as a guest, so it shows on the leave calendar and in their own calendar. Deleting or withdrawing the leave removes the event. Uses the notifications@ script (Email tab), updated with its latest code.</span></span></label>
+          <div><label class="lbl" for="calId">Calendar ID (empty = the notifications@ account's own calendar)</label>
+            <input id="calId" maxlength="200" placeholder="e.g. c_abc123…@group.calendar.google.com" class="inp">
+            <p class="text-[11px] text-slate-400 mt-1">For a shared "IY Leave" calendar: create it in Google Calendar, share it with notifications@invincibleyou.world ("Make changes to events") and everyone who should see it, and paste its ID from the calendar's settings (Integrate calendar).</p></div>
+        </div>
+        <div><button id="leaveSave" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save leave settings</button></div>
+      </form>
+    </section>
+
     <!-- EMAIL -->
     <section id="s-email" class="space-y-4" hidden>
       <form onsubmit="saveMail(event)" class="card p-4 space-y-3">
@@ -218,10 +238,11 @@
         <p class="text-sm text-slate-300">Leave applications and decisions go out from the Google account that runs this script, with the employee's name as the sender name and their address as Reply-To.</p>
         <ol class="text-sm text-slate-300 list-decimal pl-5 space-y-1">
           <li>Sign in to Google as <b>notifications@invincibleyou.world</b> and open <a class="text-blue-600 underline" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">a new Apps Script project</a>.</li>
-          <li>Replace its code with the script below (<b>Copy</b>), save, and run <b>authorize</b> once to allow Gmail.</li>
+          <li>Replace its code with the script below (<b>Copy</b>), save, and run <b>authorize</b> once to allow Gmail and Calendar.</li>
           <li><b>Deploy → New deployment → Web app</b>: Execute as <b>Me</b>, Who has access <b>Anyone</b>. Copy the <b>/exec</b> link.</li>
           <li>Paste the link below and <b>Save</b>. The dashboard checks it answers before saving.</li>
         </ol>
+        <p class="text-xs text-slate-400"><b>Already set up?</b> To update: paste the new code over the old, save, run <b>authorize</b> again, then <b>Deploy → Manage deployments</b> → pencil → Version <b>New version</b> → Deploy. The link stays the same.</p>
         <div><div class="flex justify-between items-end"><label class="lbl" for="mailCode">Script</label><button type="button" class="btn mb-1" onclick="copyText('mailCode')"><i class="fa-solid fa-copy"></i> Copy</button></div>
           <textarea id="mailCode" rows="8" readonly class="inp font-mono !text-xs"></textarea></div>
         <div><label class="lbl" for="mailUrl">Script link (leave empty to send through the Client Invoice Automator's sheet script instead)</label>
@@ -292,7 +313,7 @@
 
     function tabList() {
       return isAdmin()
-        ? [['company', 'Company'], ['invoicing', 'Invoicing'], ['receivables', 'Receivables'], ['projects', 'Project Tracker'], ['email', 'Email']]
+        ? [['company', 'Company'], ['invoicing', 'Invoicing'], ['receivables', 'Receivables'], ['projects', 'Project Tracker'], ['leave', 'Leave'], ['email', 'Email']]
         : [['receivables', 'Receivables']]; // Finance Admin
     }
     function render() {
@@ -300,7 +321,7 @@
       if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
       $('tabs').innerHTML = tabs.map(([k, l]) => `<button role="tab" class="tab" aria-selected="${k === tab}" onclick="showTab('${k}')">${l}</button>`).join('');
       document.querySelectorAll('main > section').forEach((el) => { el.hidden = el.id !== 's-' + tab; });
-      if (!loaded[tab]) { loaded[tab] = true; ({ company: loadCompany, invoicing: loadInvoicing, receivables: loadReceivables, projects: loadPtOwners, email: loadMail })[tab](); }
+      if (!loaded[tab]) { loaded[tab] = true; ({ company: loadCompany, invoicing: loadInvoicing, receivables: loadReceivables, projects: loadPtOwners, leave: loadLeave, email: loadMail })[tab](); }
     }
     function showTab(k) { tab = k; history.replaceState(null, '', '/settings.html?tab=' + k); render(); }
 
@@ -512,6 +533,25 @@ function doGet(e) {
     async function linkPtOwner(ownerId, userId) {
       try { renderPtOwners((await ptApi('POST', { ownerId, userId: userId || null })).owners); toast(userId ? 'Owner linked' : 'Owner unlinked', 'success'); }
       catch (e) { toast(e.message, 'error'); loadPtOwners(); }
+    }
+
+    // LEAVE: yearly maximum per type, Google Calendar
+    const KIND_LABEL = { leave: 'Leave (PL)', sick: 'Sick leave', travel: 'Travel', wfe: 'Work from elsewhere', unavailable: 'Unavailable' };
+    async function loadLeave() {
+      try {
+        const s = await call('/api/people');
+        $('allowanceFields').innerHTML = s.kinds.map((k) => `<div><label class="lbl" for="al-${k}">${KIND_LABEL[k]}</label>
+          <input id="al-${k}" type="number" min="0" max="366" step="1" placeholder="No limit" value="${s.allowances[k] ?? ''}" class="inp" data-kind="${k}"></div>`).join('');
+        $('calOn').checked = Boolean(s.notify.calendar.enabled);
+        $('calId').value = s.notify.calendar.calendarId || '';
+      } catch (e) { toast(e.message, 'error'); }
+    }
+    async function saveLeave(e) {
+      e.preventDefault();
+      $('leaveSave').disabled = true;
+      const allowances = Object.fromEntries([...document.querySelectorAll('#allowanceFields input')].map((el) => [el.dataset.kind, el.value.trim()]));
+      await save('/api/people', { action: 'leaveSettings', allowances, calendar: { enabled: $('calOn').checked, calendarId: $('calId').value.trim() } }, 'Leave settings saved');
+      $('leaveSave').disabled = false;
     }
 
     // EMAIL (People's leave emails)

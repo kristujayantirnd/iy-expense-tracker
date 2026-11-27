@@ -13,7 +13,9 @@ import { script } from './client-invoices.js';
 
 const MAX_DOC_BYTES = 2 * 1024 * 1024;
 const MAIL_FROM = 'notifications@invincibleyou.world';
-export const PL_DAYS = 10; // privilege leave: 2 weeks (10 working days) per financial year
+// Most working days a person may take of each leave type per financial year (April to March); none = no limit.
+// The admin changes them in Settings, Leave. Privilege leave starts at 2 weeks.
+const DEFAULT_ALLOWANCES = { leave: 10 };
 const KINDS = ['leave', 'sick', 'travel', 'wfe', 'unavailable'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const CHECKLISTS = {
@@ -76,8 +78,8 @@ async function readState(db, me) {
   ]);
   return {
     me: { id: me.id, name: me.name || me.email, email: me.email, role: me.role, extraRoles: me.extra_roles, ptLinked: ptAccess(ptLink, me.extra_roles), approver: approver(me) },
-    people, leaves, holidays, checklists, documents, kinds: KINDS, plDays: PL_DAYS,
-    notify: admin ? { script: await notifyUrl(db), key: notifyToken() } : undefined,
+    people, leaves, holidays, checklists, documents, kinds: KINDS, allowances: await allowances(db),
+    notify: admin ? { script: await notifyUrl(db), key: notifyToken(), calendar: await calendarCfg(db) } : undefined,
   };
 }
 
@@ -137,6 +139,64 @@ async function workingDays(db, start, end) {
   return r.n;
 }
 
+const setting = async (db, key) => (await db`select value from settings where key = ${key}`)[0]?.value || '';
+const putSetting = (db, key, value) => db`insert into settings (key, value) values (${key}, ${value}) on conflict (key) do update set value = excluded.value`;
+export async function allowances(db) {
+  const raw = await setting(db, 'leaveAllowances');
+  return raw ? JSON.parse(raw) : DEFAULT_ALLOWANCES;
+}
+const calendarCfg = async (db) => { const raw = await setting(db, 'leaveCalendar'); return raw ? JSON.parse(raw) : { enabled: false, calendarId: '' }; };
+
+const fyOf = (d) => { const [y, m] = d.split('-').map(Number); return m >= 4 ? y : y - 1; };
+// Refuses leave that would take someone past the yearly maximum for its type, in each financial year it touches.
+// Waiting and approved leave both count. 0 means that type can't be taken.
+async function checkAllowance(db, uid, kind, start, end) {
+  const limit = (await allowances(db))[kind];
+  if (limit == null) return;
+  for (let y = fyOf(start); y <= fyOf(end); y++) {
+    const from = start > `${y}-04-01` ? start : `${y}-04-01`;
+    const to = end < `${y + 1}-03-31` ? end : `${y + 1}-03-31`;
+    const asked = await workingDays(db, from, to);
+    const [{ used }] = await db`
+      select coalesce(sum((select count(*) from generate_series(greatest(l.start_date, ${`${y}-04-01`}::date), least(l.end_date, ${`${y + 1}-03-31`}::date), '1 day') d
+                           where extract(isodow from d) < 6 and not exists (select 1 from holidays h where h.day = d::date))), 0)::int as used
+      from leaves l where l.user_id = ${uid} and l.kind = ${kind} and l.status <> 'rejected'
+        and l.end_date >= ${`${y}-04-01`}::date and l.start_date <= ${`${y + 1}-03-31`}::date`;
+    if (used + asked > limit) {
+      if (limit === 0) throw new Bad(`${LABEL[kind]} can't be taken: its yearly maximum is 0 (Settings, Leave).`);
+      throw new Bad(`${LABEL[kind]} is limited to ${limit} working day${limit === 1 ? '' : 's'} in FY ${y}–${String(y + 1).slice(2)}. `
+        + `${used} ${used === 1 ? 'is' : 'are'} already taken or applied for, and this asks for ${asked}, so ${Math.max(0, limit - used)} can still be taken.`);
+    }
+  }
+}
+
+// Approved leave on Google Calendar: an all-day event on the leave calendar (notifications@ script) with the
+// person as a guest, so it also shows in their own calendar. Returns a notice when it couldn't be done.
+async function calendarAdd(db, leaveId) {
+  const cfg = await calendarCfg(db);
+  const url = await notifyUrl(db);
+  if (!cfg.enabled || !url) return '';
+  const [l] = await db`select l.kind, to_char(l.start_date, 'YYYY-MM-DD') as start, to_char(l.end_date + 1, 'YYYY-MM-DD') as "endExclusive", l.note,
+                              u.email, coalesce(nullif(u.name, ''), u.profile->>'name', u.email) as name
+                       from leaves l join users u on u.id = l.user_id where l.id = ${leaveId}`;
+  try {
+    const r = await notifyScript(url, { action: 'calendar', op: 'create', calendarId: cfg.calendarId, title: `${l.name}: ${LABEL[l.kind]}`,
+      start: l.start, endExclusive: l.endExclusive, guest: l.email, description: l.note });
+    await db`update leaves set calendar_event_id = ${r.eventId || ''} where id = ${leaveId}`;
+    return '';
+  } catch (e) {
+    return `Not added to Google Calendar: ${e.message === 'Unknown action' ? 'update the notifications script (Settings, Email)' : e.message}`;
+  }
+}
+async function calendarRemove(db, eventId) {
+  const cfg = await calendarCfg(db);
+  const url = await notifyUrl(db);
+  if (!eventId || !url) return '';
+  try { await notifyScript(url, { action: 'calendar', op: 'delete', calendarId: cfg.calendarId, eventId }); return ''; }
+  catch (e) { return `The Google Calendar event could not be removed: ${e.message}`; }
+}
+const join = (...notes) => notes.filter(Boolean).join(' ');
+
 // Only an admin may act for someone else.
 const ownerOf = (me, userId) => (me.role === 'admin' && userId ? id(userId) : me.id);
 const adminOnly = (me) => { if (me.role !== 'admin') throw new Bad('Only an admin can do this'); };
@@ -164,11 +224,12 @@ async function act(db, me, b) {
       const uid = ownerOf(me, b.userId);
       const self = uid === me.id;
       const note = text(b.note, 300, self);
+      await checkAllowance(db, uid, b.kind, start, end);
       // Own leave is an application; an admin's entry for someone else is a record, approved as it is saved.
       const [row] = await db`insert into leaves (user_id, kind, start_date, end_date, note, created_by, status, decided_by, decided_at)
                values (${uid}, ${b.kind}, ${start}, ${end}, ${note}, ${me.id}, ${self ? 'pending' : 'approved'}, ${self ? null : me.id}, ${self ? null : new Date()})
                returning id`;
-      if (!self) return;
+      if (!self) return calendarAdd(db, row.id);
       // Leave approvers, else admins. The applicant is left out unless they are the only one (e.g. an admin testing alone).
       const others = (rows) => (rows.some((r) => r.id !== me.id) ? rows.filter((r) => r.id !== me.id) : rows);
       let to = others(await db`select id, email from users where active and role <> 'finance' and 'leave_approver' = any(extra_roles)`);
@@ -189,23 +250,24 @@ async function act(db, me, b) {
       const decisionNote = text(b.note, 300);
       const [row] = await db`update leaves set status = ${b.decision}, decided_by = ${me.id}, decided_at = now(), decision_note = ${decisionNote}
                where id = ${id(b.id)} and status = 'pending' and (user_id <> ${me.id} or ${me.role === 'admin'})
-               returning user_id, kind, to_char(start_date, 'YYYY-MM-DD') as start, to_char(end_date, 'YYYY-MM-DD') as "end", note`;
+               returning id, user_id, kind, to_char(start_date, 'YYYY-MM-DD') as start, to_char(end_date, 'YYYY-MM-DD') as "end", note`;
       if (!row) throw new Bad('That application was not found, was already decided, or is your own');
       const [who] = await db`select email, name, profile from users where id = ${row.user_id}`;
       const l = { ...row, days: await workingDays(db, row.start, row.end) };
       const by = nameOf(me);
-      return mail(db, {
+      const cal = approve ? await calendarAdd(db, row.id) : '';
+      return join(await mail(db, {
         to: [who.email], name: by, replyTo: me.email,
         subject: `Leave ${approve ? 'approved' : 'not approved'}: ${l.start === l.end ? fmt(l.start) : `${fmt(l.start)} to ${fmt(l.end)}`}`,
         html: leaveHtml(nameOf(who), l, `<p>${html(by)} has <b>${approve ? 'approved' : 'not approved'}</b> your leave application.${decisionNote ? ` Note: ${html(decisionNote)}` : ''}</p>`, `${b.origin}/people.html?tab=leave`),
-      });
+      }), cal);
     }
     case 'deleteLeave': {
       // People withdraw their own applications and leave that hasn't started; admins delete anything.
       const rows = await db`delete from leaves where id = ${id(b.id)}
-                            and (${me.role === 'admin'} or (user_id = ${me.id} and (status <> 'approved' or start_date > current_date))) returning id`;
+                            and (${me.role === 'admin'} or (user_id = ${me.id} and (status <> 'approved' or start_date > current_date))) returning calendar_event_id`;
       if (!rows.length) throw new Bad('That entry was not found, or it has already started (ask an admin)');
-      return;
+      return calendarRemove(db, rows[0].calendar_event_id);
     }
     case 'addHoliday':
       adminOnly(me);
@@ -244,6 +306,20 @@ async function act(db, me, b) {
       }
       await db`insert into settings (key, value) values ('notifyScript', ${url}) on conflict (key) do update set value = excluded.value`;
       return url ? `Connected. Leave emails now go from ${account || 'the script account'}.` : 'Disconnected. Leave emails go through the Receivables sheet script.';
+    }
+    case 'leaveSettings': {
+      adminOnly(me);
+      const limits = {};
+      for (const k of KINDS) {
+        const v = b.allowances?.[k];
+        if (v === '' || v == null) continue;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 0 || n > 366) throw new Bad('Each maximum must be a whole number of days (0 to 366), or empty for no limit');
+        limits[k] = n;
+      }
+      await putSetting(db, 'leaveAllowances', JSON.stringify(limits));
+      await putSetting(db, 'leaveCalendar', JSON.stringify({ enabled: Boolean(b.calendar?.enabled), calendarId: text(b.calendar?.calendarId, 200) }));
+      return;
     }
     case 'deleteChecklist':
       adminOnly(me);

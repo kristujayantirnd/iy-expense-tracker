@@ -113,7 +113,9 @@
       <div class="card p-4 space-y-3">
         <div class="flex flex-wrap items-end justify-between gap-2">
           <h3 class="text-base font-semibold text-slate-100">My leave</h3>
-          <p id="plBalance" class="text-sm text-slate-300"></p>
+          <p class="text-xs text-slate-400">Working days this financial year, counting leave waiting for approval</p>
+        </div>
+        <div id="leaveBalances" class="flex flex-wrap gap-2">
         </div>
         <div class="overflow-x-auto"><table class="w-full"><thead><tr><th class="th">Type</th><th class="th">Dates</th><th class="th">Working days</th><th class="th">Reason</th><th class="th">Status</th><th class="th"></th></tr></thead>
           <tbody id="myLeaveBody"></tbody></table></div>
@@ -397,12 +399,17 @@
       return n;
     }
     const fyOf = (s) => { const [y, m] = s.split('-').map(Number); return m >= 4 ? y : y - 1; };
-    // PL taken this financial year: approved or waiting, counted on the days that fall in the year.
-    function plUsed(userId, fy = fyOf(today)) {
+    // Working days of one leave type taken or waiting in a financial year (same count as the server's limit check).
+    function usedOf(userId, kind, fy = fyOf(today)) {
       const from = `${fy}-04-01`, to = `${fy + 1}-03-31`;
-      return S.leaves.filter((l) => l.userId === userId && l.kind === 'leave' && l.status !== 'rejected' && l.end >= from && l.start <= to)
+      return S.leaves.filter((l) => l.userId === userId && l.kind === kind && l.status !== 'rejected' && l.end >= from && l.start <= to)
         .reduce((n, l) => n + workingDays(l.start < from ? from : l.start, l.end > to ? to : l.end), 0);
     }
+    const limitOf = (kind) => S.allowances[kind];
+    const balance = (userId, kind, fy) => {
+      const used = usedOf(userId, kind, fy), lim = limitOf(kind);
+      return lim == null ? `${used} taken (no limit)` : `${used} of ${lim} taken, ${Math.max(0, lim - used)} left`;
+    };
 
     function tabList() {
       const r = S.me.role;
@@ -485,8 +492,8 @@
           ${hol[s] ? `<span class="chip k-hol" title="${esc(hol[s])}">${esc(hol[s])}</span>` : ''}${chips}</div>`);
       }
       $('calendar').innerHTML = cells.join('');
-      const used = plUsed(S.me.id);
-      $('plBalance').innerHTML = `Privilege leave this financial year: <b>${used}</b> of ${S.plDays} working days used or applied for, <b>${Math.max(0, S.plDays - used)}</b> left`;
+      $('leaveBalances').innerHTML = S.kinds.filter((k) => limitOf(k) != null || usedOf(S.me.id, k)).map((k) => `<span class="chip k-${k} !inline-block !text-xs !py-1 !px-2">${KIND_LABEL[k]}: ${balance(S.me.id, k)}</span>`).join('')
+        || '<span class="text-xs text-slate-400">No leave taken this year.</span>';
       const mine = S.leaves.filter((l) => l.userId === S.me.id).sort((a, b) => b.start.localeCompare(a.start));
       $('myLeaveBody').innerHTML = mine.map((l) => `<tr><td class="td">${pill('k-' + l.kind, KIND_LABEL[l.kind])}</td><td class="td whitespace-nowrap">${dates(l)}</td>
         <td class="td">${workingDays(l.start, l.end)}</td><td class="td">${esc(l.note)}</td>
@@ -510,9 +517,9 @@
       $('lSave').innerText = self ? 'Apply' : 'Add as approved';
       const a = $('lStart').value, b = $('lEnd').value;
       let msg = a && b && b >= a ? `${workingDays(a, b)} working day(s), not counting weekends and holidays.` : '';
-      if (msg && $('lKind').value === 'leave') {
+      if (msg) {
         const uid = self ? S.me.id : Number($('lWho').value);
-        msg += ` PL left this year before this: ${Math.max(0, S.plDays - plUsed(uid))} of ${S.plDays}.`;
+        msg += ` ${KIND_LABEL[$('lKind').value]} so far this year: ${balance(uid, $('lKind').value, fyOf(a))}.`;
       }
       $('lDays').innerText = msg;
     }
@@ -534,7 +541,7 @@
       const pending = S.leaves.filter((l) => l.status === 'pending').sort((a, b) => a.start.localeCompare(b.start));
       $('pendingBody').innerHTML = pending.map((l) => {
         const own = l.userId === S.me.id && !isAdmin();
-        const pl = l.kind === 'leave' ? `<div class="text-[11px] text-slate-500">PL used this year: ${plUsed(l.userId, fyOf(l.start))} of ${S.plDays}</div>` : '';
+        const pl = `<div class="text-[11px] text-slate-500">${KIND_LABEL[l.kind]} this year: ${balance(l.userId, l.kind, fyOf(l.start))}</div>`;
         return `<tr id="leave-${l.id}"><td class="td font-semibold">${esc(nameOf(l.userId))}</td><td class="td">${pill('k-' + l.kind, KIND_LABEL[l.kind])}</td>
         <td class="td whitespace-nowrap">${dates(l)}</td><td class="td">${workingDays(l.start, l.end)}${pl}</td><td class="td">${esc(l.note)}</td><td class="td whitespace-nowrap">${fmt(l.appliedOn)}</td>
         <td class="td whitespace-nowrap">${own ? '<span class="text-xs text-slate-500">Your own: another approver decides</span>'
@@ -557,7 +564,7 @@
     // HOLIDAYS, by financial year (April to March)
     function renderHolidays() {
       $('holidayForm').hidden = !isAdmin();
-      $('plNote').innerText = `Privilege leave (PL): 2 weeks (${S.plDays} working days) a year`;
+      $('plNote').innerText = 'Yearly maximum: ' + (S.kinds.filter((k) => limitOf(k) != null).map((k) => `${KIND_LABEL[k]} ${limitOf(k)} working days`).join(', ') || 'none set');
       const pick = $('fyPick');
       const years = [...new Set([fyOf(today), fyOf(today) + 1, ...S.holidays.map((h) => fyOf(h.day))])].sort();
       const keep = pick.value || String(fyOf(today));
