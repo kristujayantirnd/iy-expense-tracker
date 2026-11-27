@@ -432,3 +432,8 @@ alter table leaves add column if not exists decision_note text not null default 
 
 -- Google Calendar event of an approved leave (created by the notifications@ script; deleted with the leave).
 alter table leaves add column if not exists calendar_event_id text not null default '';
+
+-- Personal documents now live in each person's own Google Drive folder (written by the notifications@ script);
+-- only the folder id is kept here. The earlier hr_documents table (Vercel Blob) was never used and is dropped.
+alter table users add column if not exists docs_folder text not null default '';
+drop table if exists hr_documents;

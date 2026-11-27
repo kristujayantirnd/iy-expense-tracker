@@ -166,17 +166,27 @@
 
     <!-- DOCUMENTS -->
     <section id="p-docs" class="space-y-3" hidden>
-      <form class="card p-4 grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] items-end" onsubmit="uploadDoc(event)">
-        <div id="docWhoWrap" hidden><label class="lbl" for="docWho">Person</label><select id="docWho" class="inp" onchange="renderDocs()"></select></div>
+      <div id="docWhoWrap" class="card p-4" hidden><label class="lbl" for="docWho">Whose documents</label><select id="docWho" class="inp max-w-xs" onchange="renderDocs()"></select></div>
+      <form class="card p-4 space-y-2" onsubmit="saveFolder(event)">
+        <h2 class="text-base font-semibold text-slate-100">Google Drive folder</h2>
+        <p class="text-xs text-slate-400">Documents are saved straight into this Drive folder; the dashboard keeps only its link. Create a folder in your Google Drive, then <b>Share</b> it with <b>notifications@invincibleyou.world</b> as <b>Editor</b>, and paste its link here.</p>
+        <div class="flex flex-wrap gap-2">
+          <label for="docFolder" class="sr-only">Drive folder link</label>
+          <input id="docFolder" class="inp flex-1 min-w-[16rem]" placeholder="https://drive.google.com/drive/folders/…">
+          <button id="folderSave" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save folder</button>
+          <a id="folderOpen" class="btn hidden" target="_blank" rel="noopener"><i class="fa-brands fa-google-drive"></i>Open in Drive</a>
+        </div>
+      </form>
+      <form id="docForm" class="card p-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] items-end" onsubmit="uploadDoc(event)">
         <div><label class="lbl" for="docTitle">Document name *</label><input id="docTitle" required maxlength="120" placeholder="e.g. PAN card" class="inp"></div>
-        <div><label class="lbl" for="docFile">File (PDF, JPEG or PNG, 2 MB) *</label><input id="docFile" type="file" required accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" class="inp"></div>
-        <button id="docSave" class="btn-primary justify-center"><i class="fa-solid fa-upload"></i> Upload</button>
+        <div><label class="lbl" for="docFile">File (PDF, JPEG or PNG, 10 MB) *</label><input id="docFile" type="file" required accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" class="inp"></div>
+        <button id="docSave" class="btn-primary justify-center"><i class="fa-solid fa-upload"></i> Upload to Drive</button>
       </form>
       <div class="card overflow-x-auto">
-        <table class="w-full"><thead><tr><th class="th">Document</th><th class="th">Whose</th><th class="th">Uploaded</th><th class="th">Size</th><th class="th"></th></tr></thead>
+        <table class="w-full"><thead><tr><th class="th">Document</th><th class="th">Updated</th><th class="th">Size</th><th class="th"></th></tr></thead>
         <tbody id="docBody"></tbody></table>
       </div>
-      <p class="text-[11px] text-slate-400">Only the person and admins can see these.</p>
+      <p class="text-[11px] text-slate-400">The list is read from the Drive folder, so files added in Drive directly show here too. Only the person, admins and whoever the folder is shared with can see them.</p>
     </section>
 
     <!-- MY PROFILE (moved from Invoicing; saved through /api/payouts) -->
@@ -610,30 +620,55 @@
     function deleteChecklist(userId, kind) { if (confirm('Delete this whole checklist?')) act({ action: 'deleteChecklist', userId, kind }, 'Deleted'); }
 
     // DOCUMENTS
-    function renderDocs() {
+    const docsWho = () => (isAdmin() ? Number($('docWho').value) : S.me.id);
+    let docsReq = 0;
+    async function renderDocs() {
       $('docWhoWrap').hidden = !isAdmin();
       const pick = $('docWho');
       if (isAdmin() && !pick.options.length) {
-        pick.innerHTML = S.people.filter((p) => p.active).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+        pick.innerHTML = S.people.filter((p) => p.active).map((p) => `<option value="${p.id}">${esc(p.name)}${p.id === S.me.id ? ' (me)' : ''}</option>`).join('');
         pick.value = S.me.id;
       }
-      const who = isAdmin() ? Number(pick.value) : S.me.id;
-      $('docBody').innerHTML = S.documents.filter((d) => d.userId === who).map((d) => `<tr><td class="td font-semibold"><a class="text-blue-600 underline" href="/api/people?doc=${d.id}" target="_blank" rel="noopener">${esc(d.title)}</a></td>
-        <td class="td">${esc(nameOf(d.userId))}</td><td class="td whitespace-nowrap">${fmt(d.uploaded)}</td><td class="td">${(d.size / 1024).toFixed(0)} KB</td>
-        <td class="td"><button class="text-slate-400 hover:text-red-600" aria-label="Delete" onclick="deleteDoc(${d.id})"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')
-        || '<tr><td class="td text-slate-500" colspan="5">No documents yet.</td></tr>';
+      const who = docsWho();
+      const folder = S.people.find((p) => p.id === who)?.docsFolder || '';
+      $('docFolder').value = folder ? `https://drive.google.com/drive/folders/${folder}` : '';
+      $('folderOpen').classList.toggle('hidden', !folder);
+      $('folderOpen').href = folder ? `https://drive.google.com/drive/folders/${folder}` : '#';
+      $('docForm').classList.toggle('opacity-50', !folder);
+      $('docSave').disabled = !folder;
+      if (!folder) { $('docBody').innerHTML = '<tr><td class="td text-slate-500" colspan="4">Add the Drive folder above first.</td></tr>'; return; }
+      $('docBody').innerHTML = '<tr><td class="td text-slate-500" colspan="4">Reading the Drive folder…</td></tr>';
+      const req = ++docsReq;
+      try {
+        const d = await call('/api/people?docs=' + who, 'GET');
+        if (req !== docsReq) return; // a newer request is on its way
+        $('docBody').innerHTML = d.files.map((f) => `<tr><td class="td font-semibold"><a class="text-blue-600 underline" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a></td>
+          <td class="td whitespace-nowrap">${fmt(f.updated)}</td><td class="td whitespace-nowrap">${f.size > 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB'}</td>
+          <td class="td"><button class="text-slate-400 hover:text-red-600" aria-label="Move ${esc(f.name)} to Drive's trash" data-id="${esc(f.id)}" data-name="${esc(f.name)}" onclick="deleteDoc(this.dataset.id, this.dataset.name)"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')
+          || '<tr><td class="td text-slate-500" colspan="4">The folder is empty.</td></tr>';
+      } catch (e) {
+        if (req === docsReq) $('docBody').innerHTML = `<tr><td class="td text-red-700" colspan="4">${esc(e.message)}</td></tr>`;
+      }
+    }
+    async function saveFolder(e) {
+      e.preventDefault();
+      $('folderSave').disabled = true;
+      await act({ action: 'docsFolder', userId: isAdmin() ? docsWho() : null, folder: $('docFolder').value.trim() });
+      $('folderSave').disabled = false;
     }
     async function uploadDoc(e) {
       e.preventDefault();
       const file = $('docFile').files[0];
       if (!file) return;
-      if (file.size > 2 * 1024 * 1024) return toast('The file must be 2 MB or smaller', 'error');
+      if (file.size > 10 * 1024 * 1024) return toast('The file must be 10 MB or smaller', 'error');
       $('docSave').disabled = true;
+      $('docSave').innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Uploading…';
       const data = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(file); });
-      if (await act({ action: 'uploadDoc', userId: isAdmin() ? $('docWho').value : null, title: $('docTitle').value, data }, 'Uploaded')) { $('docTitle').value = ''; $('docFile').value = ''; }
+      if (await act({ action: 'uploadDoc', userId: isAdmin() ? docsWho() : null, title: $('docTitle').value, data }, 'Saved to Google Drive')) { $('docTitle').value = ''; $('docFile').value = ''; }
+      $('docSave').innerHTML = '<i class="fa-solid fa-upload"></i> Upload to Drive';
       $('docSave').disabled = false;
     }
-    function deleteDoc(id) { if (confirm('Delete this document?')) act({ action: 'deleteDoc', id }, 'Deleted'); }
+    function deleteDoc(fileId, name) { if (confirm(`Move "${name}" to Google Drive's trash?`)) act({ action: 'deleteDoc', userId: isAdmin() ? docsWho() : null, fileId }, 'Moved to Drive\'s trash'); }
 
     // MY PROFILE (moved from Invoicing)
     function fillProfile() {

@@ -234,11 +234,11 @@
     <!-- EMAIL -->
     <section id="s-email" class="space-y-4" hidden>
       <form onsubmit="saveMail(event)" class="card p-4 space-y-3">
-        <h2 class="text-lg font-semibold text-slate-100">Leave emails (notifications@invincibleyou.world)</h2>
-        <p class="text-sm text-slate-300">Leave applications and decisions go out from the Google account that runs this script, with the employee's name as the sender name and their address as Reply-To.</p>
+        <h2 class="text-lg font-semibold text-slate-100">Notifications script (notifications@invincibleyou.world)</h2>
+        <p class="text-sm text-slate-300">This script runs as notifications@ and does three things for People: sends leave emails (with the employee's name as the sender name and their address as Reply-To), puts approved leave on Google Calendar, and saves each person's documents into their own Drive folder.</p>
         <ol class="text-sm text-slate-300 list-decimal pl-5 space-y-1">
           <li>Sign in to Google as <b>notifications@invincibleyou.world</b> and open <a class="text-blue-600 underline" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">a new Apps Script project</a>.</li>
-          <li>Replace its code with the script below (<b>Copy</b>), save, and run <b>authorize</b> once to allow Gmail and Calendar.</li>
+          <li>Replace its code with the script below (<b>Copy</b>), save, and run <b>authorize</b> once to allow Gmail, Calendar and Drive.</li>
           <li><b>Deploy → New deployment → Web app</b>: Execute as <b>Me</b>, Who has access <b>Anyone</b>. Copy the <b>/exec</b> link.</li>
           <li>Paste the link below and <b>Save</b>. The dashboard checks it answers before saving.</li>
         </ol>

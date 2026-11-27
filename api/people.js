@@ -1,17 +1,16 @@
 // People: team directory, leave calendar, company holidays, onboarding / exit checklists, personal documents.
 // GET               -> page state (what this person may see)
-// GET ?doc=<id>     -> a document's file (its owner or an admin)
+// GET ?docs=<user>  -> the files in that person's Google Drive documents folder (their own, or an admin)
 // POST {action,...} -> change something, answers with the new state
 // Admin edits everything. Management sees everything but documents and applies for its own leave.
 // Leave: a person's own application is pending until a leave approver (extra role) or an admin decides; only
 // approved leave is on the calendar. Approvers get an email per application, the person one per decision.
 // Employees see the directory, everyone's leave and the holidays, and manage their own leave and documents.
 // The Finance Team has no access.
-import { put, get, del } from '@vercel/blob';
 import { sql, requireUser, ptAccess, notifyToken } from './_lib.js';
 import { script } from './client-invoices.js';
 
-const MAX_DOC_BYTES = 2 * 1024 * 1024;
+const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const MAIL_FROM = 'notifications@invincibleyou.world';
 // Most working days a person may take of each leave type per financial year (April to March); none = no limit.
 // The admin changes them in Settings, Leave. Privilege leave starts at 2 weeks.
@@ -54,11 +53,12 @@ export function docType(buf) {
 async function readState(db, me) {
   const admin = me.role === 'admin';
   const staff = admin || me.role === 'management';
-  const [people, leaves, holidays, checklists, documents, [ptLink]] = await Promise.all([
+  const [people, leaves, holidays, checklists, [ptLink]] = await Promise.all([
     db`select id, coalesce(nullif(name, ''), nullif(profile->>'name', ''), email) as name, email, role, active, team,
               reports_to as "reportsTo", work_email as "workEmail", coalesce(profile->>'phone', '') as phone,
               to_char(join_date, 'YYYY-MM-DD') as "joinDate", to_char(exit_date, 'YYYY-MM-DD') as "exitDate",
-              case when ${staff} then exit_reason else '' end as "exitReason"
+              case when ${staff} then exit_reason else '' end as "exitReason",
+              case when ${admin} or id = ${me.id} then docs_folder else '' end as "docsFolder"
        from users where role <> 'finance' order by active desc, 2`,
     db`select l.id, l.user_id as "userId", l.kind, to_char(l.start_date, 'YYYY-MM-DD') as start, to_char(l.end_date, 'YYYY-MM-DD') as "end",
               l.note, l.created_by as "createdBy", l.status, l.decision_note as "decisionNote",
@@ -71,14 +71,11 @@ async function readState(db, me) {
        order by l.start_date`,
     db`select to_char(day, 'YYYY-MM-DD') as day, name from holidays order by day`,
     db`select user_id as "userId", kind, items from hr_checklists where ${staff} or user_id = ${me.id}`,
-    db`select d.id, d.user_id as "userId", d.title, d.content_type as "contentType", d.size,
-              to_char(d.created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as uploaded
-       from hr_documents d where ${admin} or d.user_id = ${me.id} order by d.created_at desc`,
     db`select 1 from pt_owner_links where user_id = ${me.id} limit 1`,
   ]);
   return {
     me: { id: me.id, name: me.name || me.email, email: me.email, role: me.role, extraRoles: me.extra_roles, ptLinked: ptAccess(ptLink, me.extra_roles), approver: approver(me) },
-    people, leaves, holidays, checklists, documents, kinds: KINDS, allowances: await allowances(db),
+    people, leaves, holidays, checklists, kinds: KINDS, allowances: await allowances(db),
     notify: admin ? { script: await notifyUrl(db), key: notifyToken(), calendar: await calendarCfg(db) } : undefined,
   };
 }
@@ -196,6 +193,29 @@ async function calendarRemove(db, eventId) {
   catch (e) { return `The Google Calendar event could not be removed: ${e.message}`; }
 }
 const join = (...notes) => notes.filter(Boolean).join(' ');
+
+// Personal documents: each person's own Google Drive folder, reached through the notifications@ script
+// (the folder is shared with notifications@invincibleyou.world as Editor). Nothing of the files is stored here.
+export function folderId(input) {
+  const v = String(input || '').trim();
+  const m = v.match(/\/folders\/([\w-]{20,})/) || v.match(/[?&]id=([\w-]{20,})/) || v.match(/^([\w-]{20,})$/);
+  if (!m) throw new Bad('Paste the link of a Google Drive folder');
+  return m[1];
+}
+async function drive(db, payload) {
+  const url = await notifyUrl(db);
+  if (!url) throw new Bad('Documents need the notifications script: an admin sets it up in Settings, Email');
+  try {
+    return await notifyScript(url, { action: 'drive', ...payload });
+  } catch (e) {
+    throw new Bad(e.message === 'Unknown action' ? 'An admin needs to update the notifications script (Settings, Email) first' : e.message);
+  }
+}
+async function folderOf(db, uid) {
+  const [u] = await db`select docs_folder from users where id = ${uid}`;
+  if (!u?.docs_folder) throw new Bad('Add the Google Drive folder for these documents first');
+  return u.docs_folder;
+}
 
 // Only an admin may act for someone else.
 const ownerOf = (me, userId) => (me.role === 'admin' && userId ? id(userId) : me.id);
@@ -325,24 +345,30 @@ async function act(db, me, b) {
       adminOnly(me);
       await db`delete from hr_checklists where user_id = ${id(b.userId)} and kind = ${b.kind === 'exit' ? 'exit' : 'onboarding'}`;
       return;
-    case 'uploadDoc': {
+    case 'docsFolder': {
       const uid = ownerOf(me, b.userId);
-      const title = text(b.title, 120, true);
+      const folder = b.folder ? folderId(b.folder) : '';
+      let name = '';
+      if (folder) name = (await drive(db, { op: 'check', folderId: folder })).name;
+      await db`update users set docs_folder = ${folder} where id = ${uid}`;
+      return folder ? `Saved. Documents go into the Drive folder "${name}".` : 'Folder removed.';
+    }
+    case 'uploadDoc': {
+      const folder = await folderOf(db, ownerOf(me, b.userId));
+      const title = text(b.title, 120, true).replace(/[\\/:*?"<>|]/g, '-');
       const data = String(b.data || '');
-      if (data.length > Math.ceil(MAX_DOC_BYTES / 3) * 4 + 4) throw new Bad('The file must be 2 MB or smaller');
+      if (data.length > Math.ceil(MAX_DOC_BYTES / 3) * 4 + 4) throw new Bad('The file must be 10 MB or smaller');
       const buf = Buffer.from(data, 'base64');
-      if (buf.length > MAX_DOC_BYTES) throw new Bad('The file must be 2 MB or smaller');
+      if (buf.length > MAX_DOC_BYTES) throw new Bad('The file must be 10 MB or smaller');
       const type = docType(buf);
       if (!type) throw new Bad('Upload a PDF, JPEG or PNG');
-      const blob = await put(`hr-docs/${uid}/${Date.now()}.${type.split('/')[1]}`, buf, { access: 'private', contentType: type, addRandomSuffix: true });
-      await db`insert into hr_documents (user_id, title, pathname, content_type, size, uploaded_by)
-               values (${uid}, ${title}, ${blob.pathname}, ${type}, ${buf.length}, ${me.id})`;
+      const ext = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }[type];
+      await drive(db, { op: 'upload', folderId: folder, name: `${title}.${ext}`, mime: type, data });
       return;
     }
     case 'deleteDoc': {
-      const [row] = await db`delete from hr_documents where id = ${id(b.id)} and (${me.role === 'admin'} or user_id = ${me.id}) returning pathname`;
-      if (!row) throw new Bad('That document was not found');
-      await del(row.pathname).catch(() => {}); // the record is gone either way
+      const folder = await folderOf(db, ownerOf(me, b.userId));
+      await drive(db, { op: 'delete', folderId: folder, fileId: text(b.fileId, 200, true) });
       return;
     }
     default:
@@ -361,19 +387,14 @@ export default async function handler(req, res) {
   if (!me) return;
   const db = sql();
   try {
-    if (req.method === 'GET' && req.query.doc) {
-      const [row] = await db`select pathname, content_type, title from hr_documents
-                             where id = ${id(req.query.doc)} and (${me.role === 'admin'} or user_id = ${me.id})`;
-      if (!row) return res.status(404).json({ error: 'Document not found' });
-      const file = await get(row.pathname, { access: 'private' });
-      if (!file || file.statusCode !== 200) return res.status(410).json({ error: 'This file is no longer in storage' });
-      res.setHeader('Content-Type', row.content_type);
-      res.setHeader('Content-Disposition', `inline; filename="${row.title.replace(/[^\w .-]/g, '_')}"`);
-      return res.status(200).send(Buffer.from(await new Response(file.stream).arrayBuffer()));
+    // The files in someone's folder (their own, or anyone's for an admin), read live from Drive.
+    if (req.method === 'GET' && req.query.docs) {
+      const folder = await folderOf(db, ownerOf(me, req.query.docs));
+      return res.status(200).json(await drive(db, { op: 'list', folderId: folder }));
     }
     if (req.method === 'GET') return res.status(200).json(await readState(db, me));
     if (req.method === 'POST') {
-      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
+      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'docsFolder', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
         return res.status(403).json({ error: 'Only an admin can do this' });
       }
       const origin = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;

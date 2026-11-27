@@ -1,4 +1,5 @@
-// Invincible YOU – notification emails (People: leave applications and decisions) and the leave calendar.
+// Invincible YOU – notification emails (People: leave applications and decisions), the leave calendar, and
+// people's document folders (each person shares their Drive folder with this account as Editor).
 // Paste into a new Apps Script project while signed in as notifications@invincibleyou.world,
 // then Deploy > New deployment > Web app: Execute as "Me", Who has access "Anyone". Paste the /exec link
 // into People > Email settings. Emails go out from this account, with the person's name as the sender
@@ -11,6 +12,7 @@ function doPost(e) {
   if (b.key !== KEY) return out_({ error: 'Wrong key: copy the script again from People > Email settings' });
   if (b.action === 'ping') return out_({ ok: true, account: Session.getEffectiveUser().getEmail() });
   if (b.action === 'calendar') return out_(calendar_(b));
+  if (b.action === 'drive') return out_(drive_(b));
   if (b.action !== 'sendJobs') return out_({ error: 'Unknown action' });
   return out_({ results: (b.jobs || []).map(send_) });
 }
@@ -46,7 +48,49 @@ function calendar_(b) {
   }
 }
 
+// A person's documents folder: check access, list, upload, or move one of its files to the trash.
+function drive_(b) {
+  let folder;
+  try { folder = DriveApp.getFolderById(b.folderId); folder.getName(); }
+  catch (err) { return { error: 'Cannot open that Drive folder. Share it with ' + Session.getEffectiveUser().getEmail() + ' as Editor.' }; }
+  try {
+    if (b.op === 'check') {
+      const P = DriveApp.Permission;
+      if ([P.OWNER, P.EDIT, P.ORGANIZER, P.FILE_ORGANIZER].indexOf(folder.getAccess(Session.getEffectiveUser())) === -1) {
+        return { error: 'The folder is shared as view only. Give ' + Session.getEffectiveUser().getEmail() + ' Editor access.' };
+      }
+      return { name: folder.getName() };
+    }
+    if (b.op === 'list') {
+      const files = [];
+      const it = folder.getFiles();
+      while (it.hasNext() && files.length < 500) {
+        const f = it.next();
+        files.push({ id: f.getId(), name: f.getName(), url: f.getUrl(), size: f.getSize(), updated: Utilities.formatDate(f.getLastUpdated(), 'Asia/Kolkata', 'yyyy-MM-dd') });
+      }
+      files.sort((x, y) => y.updated.localeCompare(x.updated) || x.name.localeCompare(y.name));
+      return { folder: { name: folder.getName(), url: folder.getUrl() }, files: files };
+    }
+    if (b.op === 'upload') {
+      const f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(b.data), b.mime, b.name));
+      return { id: f.getId(), url: f.getUrl() };
+    }
+    if (b.op === 'delete') {
+      const f = DriveApp.getFileById(b.fileId);
+      let inFolder = false;
+      const parents = f.getParents();
+      while (parents.hasNext()) if (parents.next().getId() === folder.getId()) inFolder = true;
+      if (!inFolder) return { error: 'That file is not in this documents folder' };
+      f.setTrashed(true);
+      return { ok: true };
+    }
+    return { error: 'Unknown Drive operation' };
+  } catch (err) {
+    return { error: String(err.message || err) };
+  }
+}
+
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
-// Run once from the editor to grant Gmail and Calendar access before deploying (and again after updating).
-function authorize() { GmailApp.getAliases(); CalendarApp.getDefaultCalendar(); }
+// Run once from the editor to grant Gmail, Calendar and Drive access before deploying (and again after updating).
+function authorize() { GmailApp.getAliases(); CalendarApp.getDefaultCalendar(); DriveApp.getRootFolder(); }
