@@ -101,7 +101,11 @@
             <button class="btn" onclick="shiftMonth(0)">Today</button>
           </div>
           <div class="flex items-center gap-2">
-            <select id="leaveWho" class="inp !w-auto !py-1.5" onchange="renderLeave()" aria-label="Show whose leave"></select>
+            <select id="leaveWho" class="inp !w-auto !py-1.5" onchange="renderLeave()" aria-label="Show one person"></select>
+            <div class="relative">
+              <button id="calBtn" type="button" class="btn" onclick="toggleCalPanel()" aria-expanded="false" aria-controls="calPanel"><i class="fa-solid fa-layer-group"></i> Calendars <span id="calDirty"></span></button>
+              <div id="calPanel" class="hidden absolute right-0 mt-2 z-30 card p-3 w-80 max-w-[90vw] max-h-[70vh] overflow-y-auto space-y-3 shadow-xl"></div>
+            </div>
             <button class="btn-primary" onclick="openLeave()"><i class="fa-solid fa-plus"></i> Apply for leave</button>
           </div>
         </div>
@@ -490,8 +494,14 @@
     function shiftMonth(n) { if (n) month.setMonth(month.getMonth() + n); else { month = new Date(); month.setDate(1); } renderLeave(); }
     // Other Google Calendars (Settings, Leave): fetched per month from /api/people?events=, kept for this visit.
     const calEvents = {};
+    // Which calendars show: keys leave, holidays, org:<label>, p:<user id>. 'savedHidden' is the person's saved choice
+    // (loaded with the page); 'calHidden' is what is showing now, so ticking others to explore doesn't change the saved one.
+    let savedHidden = new Set();
     let calHidden = new Set();
-    try { calHidden = new Set(JSON.parse(localStorage.getItem('peopleCalHidden') || '[]')); } catch {}
+    const calKeys = () => ['leave', 'holidays', ...S.orgCalendars.map((c) => 'org:' + c.label),
+      ...(S.personalCalendars ? S.people.filter(current).map((p) => 'p:' + p.id) : [])];
+    const isShown = (key) => !calHidden.has(key);
+    const sameSets = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
     const calStyle = (color) => `background:${color}22;color:${color};border-left:3px solid ${color}`;
     function monthEvents(m) {
       if (!S.orgCalendars.length && !S.personalCalendars) return [];
@@ -504,7 +514,6 @@
       }).catch(() => { delete calEvents[m]; });
       return [];
     }
-    const PEOPLE_CAL = '__people';
     const PEOPLE_COLOR = '#0e7490';
     const dayItems = {};
     function openDay(day) {
@@ -512,11 +521,41 @@
       $('dayList').innerHTML = (dayItems[day] || []).map((h) => `<li>${h.replace('class="chip', 'class="chip !whitespace-normal !text-xs !py-1')}</li>`).join('') || '<li class="text-sm text-slate-500">Nothing on this day.</li>';
       openModal('dayModal');
     }
-    function toggleCal(i) {
-      const label = i < 0 ? PEOPLE_CAL : S.orgCalendars[i].label;
-      if (calHidden.has(label)) calHidden.delete(label); else calHidden.add(label);
-      try { localStorage.setItem('peopleCalHidden', JSON.stringify([...calHidden])); } catch {}
-      renderLeave();
+    function setCal(key, on) { if (on) calHidden.delete(key); else calHidden.add(key); renderLeave(); }
+    function setCalGroup(prefix, on) { calKeys().filter((k) => k.startsWith(prefix)).forEach((k) => (on ? calHidden.delete(k) : calHidden.add(k))); renderLeave(); }
+    function toggleCalPanel(force) {
+      const open = force ?? $('calPanel').classList.contains('hidden');
+      $('calPanel').classList.toggle('hidden', !open);
+      $('calBtn').setAttribute('aria-expanded', String(open));
+      if (open) renderCalPanel();
+    }
+    // Clicks outside close the picker (a button inside it may already have been redrawn, hence isConnected).
+    document.addEventListener('click', (e) => { if (e.target.isConnected && !e.target.closest('#calPanel, #calBtn')) toggleCalPanel(false); });
+    function renderCalPanel() {
+      const box = (key, label, style = '') => `<label class="flex items-center gap-2 text-sm py-0.5 cursor-pointer"><input type="checkbox" ${isShown(key) ? 'checked' : ''} onchange="setCal('${key}', this.checked)">
+        <span class="chip !inline-block" style="${style}">${esc(label)}</span></label>`;
+      const q = ($('calSearch')?.value || '').toLowerCase();
+      const people = S.personalCalendars ? S.people.filter(current) : [];
+      const dirty = !sameSets(calHidden, savedHidden);
+      $('calPanel').innerHTML = `
+        <div><div class="text-[11px] font-semibold uppercase text-slate-500 mb-1">Leave &amp; holidays</div>
+          ${box('leave', 'Approved leave', 'background:#f0dcf6;color:#550070')}${box('holidays', 'Company holidays', 'background:#fef3c7;color:#92400e')}</div>
+        ${S.orgCalendars.length ? `<div><div class="text-[11px] font-semibold uppercase text-slate-500 mb-1">Organisation calendars</div>
+          ${S.orgCalendars.map((c) => box('org:' + c.label, c.label, calStyle(c.color))).join('')}</div>` : ''}
+        ${people.length ? `<div><div class="flex justify-between items-center mb-1"><span class="text-[11px] font-semibold uppercase text-slate-500">People's calendars</span>
+            <span class="text-xs"><button type="button" class="text-blue-600 underline" onclick="setCalGroup('p:', true)">All</button> · <button type="button" class="text-blue-600 underline" onclick="setCalGroup('p:', false)">None</button></span></div>
+          <input id="calSearch" type="search" placeholder="Find a person" class="inp !py-1 !text-xs mb-1" value="${esc(q)}" oninput="renderCalPanel(); $('calSearch').focus()" aria-label="Find a person's calendar">
+          ${people.filter((p) => !q || p.name.toLowerCase().includes(q)).map((p) => box('p:' + p.id, p.id === S.me.id ? `${p.name} (me)` : p.name, calStyle(PEOPLE_COLOR))).join('')}</div>` : ''}
+        <div class="border-t border-slate-700 pt-2 space-y-2">
+          <p class="text-[11px] text-slate-500">${dirty ? 'Showing a different choice from your saved one.' : 'This is your saved choice; it shows each time you open the calendar.'}</p>
+          <div class="flex gap-2"><button type="button" class="btn-primary" ${dirty ? '' : 'disabled'} onclick="saveCalPrefs()"><i class="fa-solid fa-floppy-disk"></i>Save as my calendars</button>
+            <button type="button" class="btn" ${dirty ? '' : 'disabled'} onclick="calHidden = new Set(savedHidden); renderLeave()">Back to saved</button></div>
+        </div>`;
+      const el = $('calSearch');
+      if (el && q) el.setSelectionRange(q.length, q.length);
+    }
+    async function saveCalPrefs() {
+      if (await act({ action: 'calendarPrefs', hidden: [...calHidden] })) { savedHidden = new Set(calHidden); renderLeave(); }
     }
     function renderLeave() {
       const pick = $('leaveWho');
@@ -524,29 +563,30 @@
       pick.innerHTML = '<option value="">Everyone</option>' + S.people.filter(current).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
       pick.value = keep;
       const who = Number(pick.value) || null;
-      $('legend').innerHTML = S.kinds.map((k) => `<span class="chip k-${k}">${KIND_LABEL[k]}</span>`).join('') + '<span class="chip k-hol">Holiday</span>'
-        + S.orgCalendars.map((c, i) => `<label class="inline-flex items-center gap-1 cursor-pointer" title="Show or hide ${esc(c.label)}">
-            <input type="checkbox" ${calHidden.has(c.label) ? '' : 'checked'} onchange="toggleCal('${i}')" aria-label="Show ${esc(c.label)}">
-            <span class="chip" style="${calStyle(c.color)}">${esc(c.label)}</span></label>`).join('')
-        + (S.personalCalendars ? `<label class="inline-flex items-center gap-1 cursor-pointer" title="Show or hide everyone's own calendar">
-            <input type="checkbox" ${calHidden.has(PEOPLE_CAL) ? '' : 'checked'} onchange="toggleCal(-1)" aria-label="Show everyone's own calendar">
-            <span class="chip" style="${calStyle(PEOPLE_COLOR)}">Everyone's calendars</span></label>` : '');
+      const peopleOn = S.personalCalendars && S.people.filter(current).filter((p) => isShown('p:' + p.id)).length;
+      $('legend').innerHTML = (isShown('leave') ? S.kinds.map((k) => `<span class="chip k-${k}">${KIND_LABEL[k]}</span>`).join('') : '')
+        + (isShown('holidays') ? '<span class="chip k-hol">Holiday</span>' : '')
+        + S.orgCalendars.filter((c) => isShown('org:' + c.label)).map((c) => `<span class="chip" style="${calStyle(c.color)}">${esc(c.label)}</span>`).join('')
+        + (peopleOn ? `<span class="chip" style="${calStyle(PEOPLE_COLOR)}">${peopleOn} ${peopleOn === 1 ? "person's" : "people's"} calendar${peopleOn === 1 ? '' : 's'}</span>` : '');
+      $('calDirty').innerHTML = sameSets(calHidden, savedHidden) ? '' : '<span class="w-2 h-2 rounded-full bg-amber-500 inline-block" title="Not saved"></span>';
+      if (!$('calPanel').classList.contains('hidden')) renderCalPanel();
       $('monthTitle').innerText = month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
       const first = iso(month);
       const ev = monthEvents(first.slice(0, 7));
       const last = iso(new Date(month.getFullYear(), month.getMonth() + 1, 0));
-      const leaves = S.leaves.filter((l) => l.status === 'approved' && l.start <= last && l.end >= first && (!who || l.userId === who));
-      const hol = Object.fromEntries(S.holidays.map((h) => [h.day, h.name]));
+      const leaves = isShown('leave') ? S.leaves.filter((l) => l.status === 'approved' && l.start <= last && l.end >= first && (!who || l.userId === who)) : [];
+      const hol = isShown('holidays') ? Object.fromEntries(S.holidays.map((h) => [h.day, h.name])) : {};
+      const weekendOrHoliday = new Set(S.holidays.map((h) => h.day));
       const cells = [];
       for (let i = 0; i < (month.getDay() + 6) % 7; i++) cells.push('<div></div>');
       for (let d = new Date(month); d.getMonth() === month.getMonth(); d.setDate(d.getDate() + 1)) {
         const s = iso(d);
-        const off = d.getDay() === 0 || d.getDay() === 6 || hol[s];
+        const off = d.getDay() === 0 || d.getDay() === 6 || weekendOrHoliday.has(s);
         const chipList = leaves.filter((l) => l.start <= s && l.end >= s)
           .map((l) => `<span class="chip k-${l.kind}" title="${esc(nameOf(l.userId))}: ${KIND_LABEL[l.kind]}">${esc(nameOf(l.userId).split(' ')[0])}</span>`);
         const other = ev.filter((e) => e.start <= s && e.end >= s && (e.person
-            ? !calHidden.has(PEOPLE_CAL) && (!who || e.person === who) && S.people.some((p) => p.id === e.person)
-            : S.orgCalendars[e.cal] && !calHidden.has(S.orgCalendars[e.cal].label)))
+            ? isShown('p:' + e.person) && (!who || e.person === who) && S.people.some((p) => p.id === e.person)
+            : S.orgCalendars[e.cal] && isShown('org:' + S.orgCalendars[e.cal].label)))
           .sort((a, b) => (a.time || '').localeCompare(b.time || ''))
           .map((e) => {
             const [label, color] = e.person ? [nameOf(e.person), PEOPLE_COLOR] : [S.orgCalendars[e.cal].label, S.orgCalendars[e.cal].color];
@@ -872,6 +912,8 @@
       try { tab = new URLSearchParams(location.search).get('tab') || localStorage.getItem('peopleTab') || 'team'; } catch {}
       try { [S, P] = await Promise.all([call('/api/people', 'GET'), call('/api/payouts', 'GET')]); }
       catch (e) { if (e.message !== 'Please sign in') toast(e.message, 'error'); return; }
+      savedHidden = new Set(S.me.calendarPrefs?.hidden || []); // the person's saved calendar choice
+      calHidden = new Set(savedHidden);
       render();
     })();
   </script>

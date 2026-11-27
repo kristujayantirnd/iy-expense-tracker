@@ -437,3 +437,6 @@ alter table leaves add column if not exists calendar_event_id text not null defa
 -- only the folder id is kept here. The earlier hr_documents table (Vercel Blob) was never used and is dropped.
 alter table users add column if not exists docs_folder text not null default '';
 drop table if exists hr_documents;
+
+-- Calendars a person hides on the People calendar: {"hidden": [keys]} (leave, holidays, org:<label>, p:<user id>); null = show all.
+alter table users add column if not exists calendar_prefs jsonb;

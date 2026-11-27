@@ -54,7 +54,7 @@ export function docType(buf) {
 async function readState(db, me) {
   const admin = me.role === 'admin';
   const staff = admin || me.role === 'management';
-  const [people, leaves, holidays, checklists, [ptLink]] = await Promise.all([
+  const [people, leaves, holidays, checklists, [ptLink], [prefs]] = await Promise.all([
     db`select id, coalesce(nullif(name, ''), nullif(profile->>'name', ''), email) as name, email, role, active, team,
               reports_to as "reportsTo", work_email as "workEmail", coalesce(profile->>'phone', '') as phone,
               to_char(join_date, 'YYYY-MM-DD') as "joinDate", to_char(exit_date, 'YYYY-MM-DD') as "exitDate",
@@ -73,9 +73,10 @@ async function readState(db, me) {
     db`select to_char(day, 'YYYY-MM-DD') as day, name from holidays order by day`,
     db`select user_id as "userId", kind, items from hr_checklists where ${staff} or user_id = ${me.id}`,
     db`select 1 from pt_owner_links where user_id = ${me.id} limit 1`,
+    db`select calendar_prefs from users where id = ${me.id}`,
   ]);
   return {
-    me: { id: me.id, name: me.name || me.email, email: me.email, role: me.role, extraRoles: me.extra_roles, ptLinked: ptAccess(ptLink, me.extra_roles), approver: approver(me) },
+    me: { id: me.id, name: me.name || me.email, email: me.email, role: me.role, extraRoles: me.extra_roles, ptLinked: ptAccess(ptLink, me.extra_roles), approver: approver(me), calendarPrefs: prefs?.calendar_prefs ?? null },
     people, leaves, holidays, checklists, kinds: KINDS, allowances: await allowances(db),
     orgCalendars: (await orgCalendars(db)).map(({ label, color }) => ({ label, color })), personalCalendars: (await personalCalendars(db)).enabled,
     notify: admin ? { script: await notifyUrl(db), key: notifyToken(), calendar: await calendarCfg(db), calendars: await orgCalendars(db), personal: await personalCalendars(db) } : undefined,
@@ -394,6 +395,14 @@ async function act(db, me, b) {
       }
       return;
     }
+    case 'calendarPrefs': {
+      // The calendars this person wants on the People calendar each time it opens.
+      // Stored as the ones to hide, so calendars added later show until the person hides them.
+      const hidden = Array.isArray(b.hidden) ? b.hidden : null;
+      if (!hidden || hidden.length > 300 || !hidden.every((k) => typeof k === 'string' && k.length <= 80)) throw new Bad('Pick the calendars to show');
+      await db`update users set calendar_prefs = ${JSON.stringify({ hidden: [...new Set(hidden)] })}::jsonb where id = ${me.id}`;
+      return 'Saved. These calendars show each time you open the calendar.';
+    }
     case 'deleteChecklist':
       adminOnly(me);
       await db`delete from hr_checklists where user_id = ${id(b.userId)} and kind = ${b.kind === 'exit' ? 'exit' : 'onboarding'}`;
@@ -451,7 +460,7 @@ export default async function handler(req, res) {
     }
     if (req.method === 'GET') return res.status(200).json(await readState(db, me));
     if (req.method === 'POST') {
-      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'docsFolder', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
+      if (me.role === 'management' && !['addLeave', 'deleteLeave', 'decideLeave', 'calendarPrefs', 'docsFolder', 'uploadDoc', 'deleteDoc'].includes(req.body?.action)) {
         return res.status(403).json({ error: 'Only an admin can do this' });
       }
       const origin = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
