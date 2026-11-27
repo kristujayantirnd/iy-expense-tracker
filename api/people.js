@@ -169,8 +169,10 @@ async function act(db, me, b) {
                values (${uid}, ${b.kind}, ${start}, ${end}, ${note}, ${me.id}, ${self ? 'pending' : 'approved'}, ${self ? null : me.id}, ${self ? null : new Date()})
                returning id`;
       if (!self) return;
-      let to = await db`select email from users where active and id <> ${me.id} and role <> 'finance' and 'leave_approver' = any(extra_roles)`;
-      if (!to.length) to = await db`select email from users where active and id <> ${me.id} and role = 'admin'`;
+      // Leave approvers, else admins. The applicant is left out unless they are the only one (e.g. an admin testing alone).
+      const others = (rows) => (rows.some((r) => r.id !== me.id) ? rows.filter((r) => r.id !== me.id) : rows);
+      let to = others(await db`select id, email from users where active and role <> 'finance' and 'leave_approver' = any(extra_roles)`);
+      if (!to.length) to = others(await db`select id, email from users where active and role = 'admin'`);
       if (!to.length) return 'Applied. There is no leave approver to email: tick Leave approver on someone in Logins & Salaries.';
       const l = { kind: b.kind, start, end, note, days: await workingDays(db, start, end) };
       const who = nameOf(me);
