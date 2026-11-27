@@ -656,7 +656,7 @@ function doGet(e) {
     let R = null;
     async function loadReminders() {
       try {
-        R = await call('/api/people?reminders=' + ($('rmMonth').value || ''));
+        R = await call('/api/people?reminders=' + ($('rmMonth').value || 'current'));
         const c = R.cfg;
         $('rmMonth').value = R.month;
         if (!loaded.rmForm) {
