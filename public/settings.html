@@ -227,6 +227,13 @@
             <input id="calId" maxlength="200" placeholder="e.g. c_abc123…@group.calendar.google.com" class="inp">
             <p class="text-[11px] text-slate-400 mt-1">For a shared "IY Leave" calendar: create it in Google Calendar, share it with notifications@invincibleyou.world ("Make changes to events") and everyone who should see it, and paste its ID from the calendar's settings (Integrate calendar).</p></div>
         </div>
+        <div class="border-t border-slate-700 pt-4 space-y-2">
+          <h2 class="text-lg font-semibold text-slate-100">Other calendars on the People calendar</h2>
+          <p class="text-xs text-slate-400">Events of these Google Calendars show on People → Leave calendar for everyone signed in, each in its own colour with a show/hide tick. They are read from Google about every 15 minutes and never copied into the dashboard.
+            Share each calendar with <b>notifications@invincibleyou.world</b> (calendar's <b>Settings and sharing</b> → Share with specific people): <b>See all event details</b> shows titles, <b>See only free/busy</b> shows "Busy". The calendar ID is under <b>Integrate calendar</b>.</p>
+          <div id="calRows" class="space-y-2"></div>
+          <button type="button" class="btn" onclick="addCalRow()"><i class="fa-solid fa-plus"></i>Add a calendar</button>
+        </div>
         <div><button id="leaveSave" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i>Save leave settings</button></div>
       </form>
     </section>
@@ -537,11 +544,29 @@ function doGet(e) {
 
     // LEAVE: yearly maximum per type, Google Calendar
     const KIND_LABEL = { leave: 'Leave (PL)', sick: 'Sick leave', travel: 'Travel', wfe: 'Work from elsewhere', unavailable: 'Unavailable' };
+    const CAL_COLORS = ['#680087', '#1e40af', '#047857', '#b45309', '#be185d', '#0e7490', '#6a7282'];
+    function addCalRow(c = {}) {
+      if (c instanceof Event) c = {};
+      if ($('calRows').children.length >= 10) return toast('At most 10 calendars', 'error');
+      const color = c.color || CAL_COLORS[$('calRows').children.length % CAL_COLORS.length];
+      const row = document.createElement('div');
+      row.className = 'grid sm:grid-cols-[1fr_2fr_auto_auto] gap-2 items-center';
+      row.innerHTML = `<input name="label" maxlength="40" required placeholder="Label, e.g. Team events" class="inp" aria-label="Calendar label">
+        <input name="id" maxlength="200" required placeholder="Calendar ID, e.g. …@group.calendar.google.com" class="inp" aria-label="Calendar ID">
+        <input name="color" type="color" class="h-9 w-12 rounded border border-slate-700" aria-label="Colour">
+        <button type="button" class="btn" aria-label="Remove this calendar" onclick="this.parentElement.remove()"><i class="fa-solid fa-xmark"></i></button>`;
+      row.querySelector('[name=label]').value = c.label || '';
+      row.querySelector('[name=id]').value = c.id || '';
+      row.querySelector('[name=color]').value = color;
+      $('calRows').appendChild(row);
+    }
     async function loadLeave() {
       try {
         const s = await call('/api/people');
         $('allowanceFields').innerHTML = s.kinds.map((k) => `<div><label class="lbl" for="al-${k}">${KIND_LABEL[k]}</label>
           <input id="al-${k}" type="number" min="0" max="366" step="1" placeholder="No limit" value="${s.allowances[k] ?? ''}" class="inp" data-kind="${k}"></div>`).join('');
+        $('calRows').innerHTML = '';
+        (s.notify.calendars || []).forEach(addCalRow);
         $('calOn').checked = Boolean(s.notify.calendar.enabled);
         $('calId').value = s.notify.calendar.calendarId || '';
       } catch (e) { toast(e.message, 'error'); }
@@ -550,7 +575,10 @@ function doGet(e) {
       e.preventDefault();
       $('leaveSave').disabled = true;
       const allowances = Object.fromEntries([...document.querySelectorAll('#allowanceFields input')].map((el) => [el.dataset.kind, el.value.trim()]));
-      await save('/api/people', { action: 'leaveSettings', allowances, calendar: { enabled: $('calOn').checked, calendarId: $('calId').value.trim() } }, 'Leave settings saved');
+      const calendars = [...document.querySelectorAll('#calRows > div')].map((row) => ({
+        label: row.querySelector('[name=label]').value.trim(), id: row.querySelector('[name=id]').value.trim(), color: row.querySelector('[name=color]').value,
+      })).filter((c) => c.label || c.id);
+      await save('/api/people', { action: 'leaveSettings', allowances, calendars, calendar: { enabled: $('calOn').checked, calendarId: $('calId').value.trim() } }, 'Leave settings saved');
       $('leaveSave').disabled = false;
     }
 

@@ -1,5 +1,5 @@
-// Invincible YOU – notification emails (People: leave applications and decisions), the leave calendar, and
-// people's document folders (each person shares their Drive folder with this account as Editor).
+// Invincible YOU – notification emails (People: leave applications and decisions), the leave calendar, other
+// calendars shown on the People calendar, and people's document folders (each person shares their Drive folder with this account as Editor).
 // Paste into a new Apps Script project while signed in as notifications@invincibleyou.world,
 // then Deploy > New deployment > Web app: Execute as "Me", Who has access "Anyone". Paste the /exec link
 // into People > Email settings. Emails go out from this account, with the person's name as the sender
@@ -13,6 +13,7 @@ function doPost(e) {
   if (b.action === 'ping') return out_({ ok: true, account: Session.getEffectiveUser().getEmail() });
   if (b.action === 'calendar') return out_(calendar_(b));
   if (b.action === 'drive') return out_(drive_(b));
+  if (b.action === 'events') return out_(events_(b));
   if (b.action !== 'sendJobs') return out_({ error: 'Unknown action' });
   return out_({ results: (b.jobs || []).map(send_) });
 }
@@ -46,6 +47,31 @@ function calendar_(b) {
   } catch (err) {
     return { error: String(err.message || err) };
   }
+}
+
+// Events of the organisation calendars between from (inclusive) and to (exclusive), yyyy-MM-dd, for the People
+// calendar. A calendar shared as free/busy only gives events without titles; they show as "Busy".
+function events_(b) {
+  const tz = 'Asia/Kolkata';
+  const day = (d) => Utilities.formatDate(d, tz, 'yyyy-MM-dd');
+  const allDayTz = Session.getScriptTimeZone(); // all-day dates are midnights in the script's own time zone
+  const from = Utilities.parseDate(b.from, tz, 'yyyy-MM-dd');
+  const to = Utilities.parseDate(b.to, tz, 'yyyy-MM-dd');
+  return { calendars: (b.calendars || []).map(function (id) {
+    try {
+      const cal = CalendarApp.getCalendarById(id);
+      if (!cal) return { error: 'not shared with ' + Session.getEffectiveUser().getEmail() };
+      return { events: cal.getEvents(from, to).slice(0, 500).map(function (e) {
+        const allDay = e.isAllDayEvent();
+        const end = allDay ? new Date(e.getAllDayEndDate().getTime() - 864e5) : new Date(e.getEndTime().getTime() - 1);
+        const d = (x) => Utilities.formatDate(x, allDay ? allDayTz : tz, 'yyyy-MM-dd');
+        return { title: e.getTitle() || 'Busy', start: d(allDay ? e.getAllDayStartDate() : e.getStartTime()), end: d(end),
+          time: allDay ? '' : Utilities.formatDate(e.getStartTime(), tz, 'HH:mm') };
+      }) };
+    } catch (err) {
+      return { error: String(err.message || err) };
+    }
+  }) };
 }
 
 // A person's documents folder: check access, list, upload, or move one of its files to the trash.

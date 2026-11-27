@@ -479,15 +479,41 @@
 
     // LEAVE CALENDAR: approved leave only
     function shiftMonth(n) { if (n) month.setMonth(month.getMonth() + n); else { month = new Date(); month.setDate(1); } renderLeave(); }
+    // Other Google Calendars (Settings, Leave): fetched per month from /api/people?events=, kept for this visit.
+    const calEvents = {};
+    let calHidden = new Set();
+    try { calHidden = new Set(JSON.parse(localStorage.getItem('peopleCalHidden') || '[]')); } catch {}
+    const calStyle = (color) => `background:${color}22;color:${color};border-left:3px solid ${color}`;
+    function monthEvents(m) {
+      if (!S.orgCalendars.length) return [];
+      if (calEvents[m]) return calEvents[m].events;
+      calEvents[m] = { events: [] };
+      call('/api/people?events=' + m, 'GET').then((d) => {
+        calEvents[m] = d;
+        if (d.errors?.length && isAdmin()) toast('Other calendars: ' + d.errors.join('; '), 'error');
+        if (tab === 'leave') renderLeave();
+      }).catch(() => { delete calEvents[m]; });
+      return [];
+    }
+    function toggleCal(i) {
+      const label = S.orgCalendars[i].label;
+      if (calHidden.has(label)) calHidden.delete(label); else calHidden.add(label);
+      try { localStorage.setItem('peopleCalHidden', JSON.stringify([...calHidden])); } catch {}
+      renderLeave();
+    }
     function renderLeave() {
       const pick = $('leaveWho');
       const keep = pick.value;
       pick.innerHTML = '<option value="">Everyone</option>' + S.people.filter(current).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
       pick.value = keep;
       const who = Number(pick.value) || null;
-      $('legend').innerHTML = S.kinds.map((k) => `<span class="chip k-${k}">${KIND_LABEL[k]}</span>`).join('') + '<span class="chip k-hol">Holiday</span>';
+      $('legend').innerHTML = S.kinds.map((k) => `<span class="chip k-${k}">${KIND_LABEL[k]}</span>`).join('') + '<span class="chip k-hol">Holiday</span>'
+        + S.orgCalendars.map((c, i) => `<label class="inline-flex items-center gap-1 cursor-pointer" title="Show or hide ${esc(c.label)}">
+            <input type="checkbox" ${calHidden.has(c.label) ? '' : 'checked'} onchange="toggleCal('${i}')" aria-label="Show ${esc(c.label)}">
+            <span class="chip" style="${calStyle(c.color)}">${esc(c.label)}</span></label>`).join('');
       $('monthTitle').innerText = month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
       const first = iso(month);
+      const ev = monthEvents(first.slice(0, 7));
       const last = iso(new Date(month.getFullYear(), month.getMonth() + 1, 0));
       const leaves = S.leaves.filter((l) => l.status === 'approved' && l.start <= last && l.end >= first && (!who || l.userId === who));
       const hol = Object.fromEntries(S.holidays.map((h) => [h.day, h.name]));
@@ -498,8 +524,13 @@
         const off = d.getDay() === 0 || d.getDay() === 6 || hol[s];
         const chips = leaves.filter((l) => l.start <= s && l.end >= s)
           .map((l) => `<span class="chip k-${l.kind}" title="${esc(nameOf(l.userId))}: ${KIND_LABEL[l.kind]}">${esc(nameOf(l.userId).split(' ')[0])}</span>`).join('');
+        const other = ev.filter((e) => e.start <= s && e.end >= s && !calHidden.has(S.orgCalendars[e.cal]?.label)).map((e) => {
+          const c = S.orgCalendars[e.cal];
+          const t = `${c.label}: ${e.time && e.start === s ? e.time + ' ' : ''}${e.title}`;
+          return `<span class="chip" style="${calStyle(c.color)}" title="${esc(t)}">${e.time && e.start === s ? esc(e.time) + ' ' : ''}${esc(e.title)}</span>`;
+        }).join('');
         cells.push(`<div class="day${off ? ' off' : ''}${s === today ? ' today' : ''}"><span class="text-[11px] font-semibold text-slate-500">${d.getDate()}</span>
-          ${hol[s] ? `<span class="chip k-hol" title="${esc(hol[s])}">${esc(hol[s])}</span>` : ''}${chips}</div>`);
+          ${hol[s] ? `<span class="chip k-hol" title="${esc(hol[s])}">${esc(hol[s])}</span>` : ''}${chips}${other}</div>`);
       }
       $('calendar').innerHTML = cells.join('');
       $('leaveBalances').innerHTML = S.kinds.filter((k) => limitOf(k) != null || usedOf(S.me.id, k)).map((k) => `<span class="chip k-${k} !inline-block !text-xs !py-1 !px-2">${KIND_LABEL[k]}: ${balance(S.me.id, k)}</span>`).join('')

@@ -1,6 +1,7 @@
 // People: team directory, leave calendar, company holidays, onboarding / exit checklists, personal documents.
 // GET               -> page state (what this person may see)
 // GET ?docs=<user>  -> the files in that person's Google Drive documents folder (their own, or an admin)
+// GET ?events=YYYY-MM -> that month's events of the organisation calendars (Settings, Leave), via the notifications script
 // POST {action,...} -> change something, answers with the new state
 // Admin edits everything. Management sees everything but documents and applies for its own leave.
 // Leave: a person's own application is pending until a leave approver (extra role) or an admin decides; only
@@ -76,7 +77,8 @@ async function readState(db, me) {
   return {
     me: { id: me.id, name: me.name || me.email, email: me.email, role: me.role, extraRoles: me.extra_roles, ptLinked: ptAccess(ptLink, me.extra_roles), approver: approver(me) },
     people, leaves, holidays, checklists, kinds: KINDS, allowances: await allowances(db),
-    notify: admin ? { script: await notifyUrl(db), key: notifyToken(), calendar: await calendarCfg(db) } : undefined,
+    orgCalendars: (await orgCalendars(db)).map(({ label, color }) => ({ label, color })),
+    notify: admin ? { script: await notifyUrl(db), key: notifyToken(), calendar: await calendarCfg(db), calendars: await orgCalendars(db) } : undefined,
   };
 }
 
@@ -193,6 +195,36 @@ async function calendarRemove(db, eventId) {
   catch (e) { return `The Google Calendar event could not be removed: ${e.message}`; }
 }
 const join = (...notes) => notes.filter(Boolean).join(' ');
+
+// Other Google Calendars shown on the People calendar to everyone signed in: [{ id, label, color }].
+// Events are read through the notifications script (each calendar shared with notifications@) and never stored;
+// a month's answer is kept in this server instance's memory for 15 minutes so the page doesn't wait on Google.
+const orgCalendars = async (db) => { const raw = await setting(db, 'orgCalendars'); return raw ? JSON.parse(raw) : []; };
+const EVENT_TTL = 15 * 60 * 1000;
+const eventCache = new Map();
+async function monthEvents(db, month) {
+  const cals = await orgCalendars(db);
+  if (!cals.length) return { events: [], errors: [] };
+  const url = await notifyUrl(db);
+  if (!url) return { events: [], errors: ['The notifications script is not set up (Settings, Email)'] };
+  const key = `${month}|${JSON.stringify(cals.map((c) => c.id))}`;
+  const hit = eventCache.get(key);
+  if (hit && Date.now() - hit.at < EVENT_TTL) return hit.data;
+  const [y, m] = month.split('-').map(Number);
+  const to = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10); // first day of next month
+  let data;
+  try {
+    const r = await notifyScript(url, { action: 'events', calendars: cals.map((c) => c.id), from: `${month}-01`, to });
+    data = {
+      events: (r.calendars || []).flatMap((c, i) => (c.events || []).map((e) => ({ cal: i, title: e.title, start: e.start, end: e.end, time: e.time || '' }))),
+      errors: (r.calendars || []).map((c, i) => (c.error ? `${cals[i].label}: ${c.error}` : '')).filter(Boolean),
+    };
+  } catch (e) {
+    return { events: [], errors: [e.message === 'Unknown action' ? 'Update the notifications script (Settings, Email) to show other calendars' : e.message] };
+  }
+  eventCache.set(key, { at: Date.now(), data });
+  return data;
+}
 
 // Personal documents: each person's own Google Drive folder, reached through the notifications@ script
 // (the folder is shared with notifications@invincibleyou.world as Editor). Nothing of the files is stored here.
@@ -339,6 +371,11 @@ async function act(db, me, b) {
       }
       await putSetting(db, 'leaveAllowances', JSON.stringify(limits));
       await putSetting(db, 'leaveCalendar', JSON.stringify({ enabled: Boolean(b.calendar?.enabled), calendarId: text(b.calendar?.calendarId, 200) }));
+      if (Array.isArray(b.calendars)) {
+        if (b.calendars.length > 10) throw new Bad('Add at most 10 other calendars');
+        const cals = b.calendars.map((c) => ({ id: text(c.id, 200, true), label: text(c.label, 40, true), color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#6a7282' }));
+        await putSetting(db, 'orgCalendars', JSON.stringify(cals));
+      }
       return;
     }
     case 'deleteChecklist':
@@ -391,6 +428,10 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && req.query.docs) {
       const folder = await folderOf(db, ownerOf(me, req.query.docs));
       return res.status(200).json(await drive(db, { op: 'list', folderId: folder }));
+    }
+    if (req.method === 'GET' && req.query.events) {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(req.query.events)) throw new Bad('Pick a month');
+      return res.status(200).json(await monthEvents(db, req.query.events));
     }
     if (req.method === 'GET') return res.status(200).json(await readState(db, me));
     if (req.method === 'POST') {
