@@ -588,13 +588,19 @@
     function monthEvents(m) {
       if (!S.orgCalendars.length && !S.personalCalendars) return [];
       if (calEvents[m]) return calEvents[m].events;
-      calEvents[m] = { events: [] };
-      call('/api/people?events=' + m, 'GET').then((d) => {
-        calEvents[m] = d;
-        if (d.errors?.length && isAdmin()) toast('Other calendars: ' + d.errors.join('; '), 'error');
-        if (tab === 'leave') renderLeave();
-      }).catch(() => { delete calEvents[m]; });
+      loadMonthEvents(m, 0);
       return [];
+    }
+    // A first read can fail while Google is busy (e.g. the invitations read on page load), so it is tried again once.
+    function loadMonthEvents(m, tries) {
+      const prev = calEvents[m];
+      calEvents[m] = { events: prev?.events || [], p: call('/api/people?events=' + m, 'GET').then((d) => {
+        calEvents[m] = d;
+        if (d.errors?.length && !tries) return new Promise((ok) => setTimeout(ok, 3000)).then(() => loadMonthEvents(m, 1).p);
+        if (d.errors?.length && isAdmin()) toast('Other calendars: ' + d.errors.join('; '), 'error');
+      }).catch(() => (tries ? delete calEvents[m] : new Promise((ok) => setTimeout(ok, 3000)).then(() => loadMonthEvents(m, 1).p)))
+        .finally(() => { if (tab === 'leave') renderLeave(); }) };
+      return calEvents[m];
     }
     const PEOPLE_COLOR = '#0e7490';
     const dayItems = {};
@@ -1224,6 +1230,7 @@
       savedHidden = new Set(S.me.calendarPrefs?.hidden || []); // the person's saved calendar choice
       calHidden = new Set(savedHidden);
       render();
+      await calEvents[iso(month).slice(0, 7)]?.p; // the calendar's own read first: reading invitations at the same time can crowd it out
       loadInvites(); // the count shows on the Block a slot tab once Google answers
     })();
   </script>

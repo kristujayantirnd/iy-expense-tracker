@@ -247,7 +247,7 @@ async function monthEvents(db, month) {
   } catch (e) {
     return { events: [], errors: [e.message === 'Unknown action' ? 'Update the notifications script (Settings, Email) to show other calendars' : e.message] };
   }
-  eventCache.set(key, { at: Date.now(), data });
+  if (!data.errors.length) eventCache.set(key, { at: Date.now(), data }); // a failed read is tried again next time, not kept for 15 minutes
   return data;
 }
 
